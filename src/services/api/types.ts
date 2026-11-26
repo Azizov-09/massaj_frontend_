@@ -12,11 +12,21 @@ export interface LoginResponse {
   refreshToken?: string;
   user: {
     id: string;
+    authUserId?: string;
     phone: string;
     fullName?: string;
     role: 'SUPER_ADMIN' | 'ADMIN' | 'SPECIALIST' | 'PARENT';
     status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+    specialistId?: string | null;
+    parentId?: string | null;
+    specialistLinkCode?: 'OWNER_SPECIALIST_LINK_REQUIRED' | null;
   };
+}
+
+export interface UpdateMeDto {
+  fullName?: string;
+  phone?: string;
+  currentPassword?: string;
 }
 
 export interface ChangePasswordDto {
@@ -83,11 +93,16 @@ export interface UpdateServiceDto {
 export interface CreateAssessmentDto {
   childId: string;
   specialistId?: string;
-  movement?: number;
-  coordination?: number;
-  flexibility?: number;
-  activityTolerance?: number;
-  sessionResponse?: number;
+  movement?: string | number | null;
+  coordination?: string | number | null;
+  flexibility?: string | number | null;
+  activityTolerance?: string | number | null;
+  sessionResponse?: string | number | null;
+  movementScore?: number | null;
+  coordinationScore?: number | null;
+  flexibilityScore?: number | null;
+  activityToleranceScore?: number | null;
+  sessionResponseScore?: number | null;
   professionalObservation: string;
   assessedAt?: string;
 }

@@ -10,15 +10,16 @@ export function ParentTransactionsPage() {
 }
 function ParentLedger() {
   const user = useStore((s) => s.currentUser);
+  const parentProfileId = user?.parentId || user?.id || "";
   const [rows, setRows] = useState<Transaction[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(api.workflow.parentLedgerEnabled);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true;
-    if (!api.workflow.parentLedgerEnabled || user?.role !== "PARENT") return;
+    if (!api.workflow.parentLedgerEnabled || user?.role !== "PARENT" || !parentProfileId) return;
     api.workflow
-      .getMyTransactions(user.id)
+      .getMyTransactions(parentProfileId)
       .then((value) => {
         if (alive) setRows(value);
       })
@@ -31,7 +32,7 @@ function ParentLedger() {
     return () => {
       alive = false;
     };
-  }, [user?.id, user?.role, retry]);
+  }, [parentProfileId, user?.role, retry]);
   return (
     <div className="p-4 lg:p-6 max-w-4xl mx-auto space-y-5">
       <h1 className="text-2xl font-bold">Oila pul harakatlari</h1>

@@ -57,11 +57,12 @@ export function ChildrenPage() {
 
   const canManage = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
 
+  const parentKey = user?.parentId || user?.id;
   const children = useMemo(() => {
     return allChildren.filter(
-      (c) => user?.role !== 'PARENT' || c.parentId === user.id
+      (c) => user?.role !== 'PARENT' || c.parentId === parentKey
     );
-  }, [allChildren, user]);
+  }, [allChildren, parentKey, user?.role]);
 
   const child = useMemo(() => {
     const cid = params.get('childId');

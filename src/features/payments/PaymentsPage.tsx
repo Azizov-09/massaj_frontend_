@@ -5,7 +5,7 @@ import {
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useStore } from "@/store";
-import { api } from "@/services/api";
+import { api, formatApiErrorMessage } from "@/services/api";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
@@ -32,10 +32,11 @@ export function PaymentsPage() {
   const [methodFilter, setMethodFilter] = useState("");
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const request = useRef({ signature: "", key: "" });
+  const parentKey = user?.parentId || user?.id;
   const rows = payments
     .filter(
       (p) =>
-        (user?.role !== "PARENT" || p.parentId === user.id) &&
+        (user?.role !== "PARENT" || p.parentId === parentKey) &&
         (!methodFilter || p.method === methodFilter) &&
         (!from || p.date.slice(0, 10) >= from) &&
         (!to || p.date.slice(0, 10) <= to) &&
@@ -95,12 +96,14 @@ export function PaymentsPage() {
               });
               finishOperation("payment:" + (user?.id || ""), signature);
               setReceipt(payment);
-              setSuccess("To‘lov serverda saqlandi.");
+              setSuccess("To‘lov qayd qilindi va balansga qo‘shildi.");
               setAmount("");
               setNote("");
               request.current = { signature: "", key: "" };
             } catch (e) {
-              setError(e instanceof Error ? e.message : "To‘lov tasdiqlanmadi");
+              setError(
+                formatApiErrorMessage(e) || "To‘lov qayd etilmadi",
+              );
             } finally {
               setBusy(false);
             }

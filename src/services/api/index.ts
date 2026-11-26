@@ -13,9 +13,11 @@ import { FinanceApi } from "./finance";
 import { PlatformApi } from "./platform";
 import { PortalApi } from "./portal";
 import { AdminsApi } from "./admins";
+import { AnalyticsApi } from "./analytics";
 import { ClinicWorkflowApi } from "./workflow";
 
 export * from "./admins";
+export * from "./analytics";
 export * from "./auth";
 export * from "./children";
 export * from "./client";
@@ -41,6 +43,7 @@ export class AppApi extends ApiClient {
   public platform: PlatformApi;
   public portal: PortalApi;
   public admins: AdminsApi;
+  public analytics: AnalyticsApi;
 
   constructor(baseUrl?: string) {
     super(baseUrl);
@@ -55,6 +58,7 @@ export class AppApi extends ApiClient {
     this.platform = new PlatformApi(this);
     this.portal = new PortalApi(this);
     this.admins = new AdminsApi(this);
+    this.analytics = new AnalyticsApi(this);
   }
 }
 

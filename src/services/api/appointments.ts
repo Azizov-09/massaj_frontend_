@@ -38,8 +38,9 @@ export function normalizeAppointment(raw: any): Appointment {
   const serviceRaw = raw.service;
   const serviceName = serviceRaw?.name || raw.serviceName || "";
 
-  // Extract date formatted as YYYY-MM-DD
-  const rawDate = raw.date || raw.scheduledAt || raw.startTime;
+  // Extract date formatted as YYYY-MM-DD (prefer explicit calendar date over UTC timestamp)
+  const rawDate =
+    raw.date || raw.scheduledDate || raw.startAt || raw.scheduledAt || raw.startTime;
   const dateFormatted = rawDate
     ? typeof rawDate === "string"
       ? rawDate.includes("T")
@@ -61,7 +62,7 @@ export function normalizeAppointment(raw: any): Appointment {
     return fallback;
   };
 
-  const startTime = formatTimeStr(raw.startTime, "");
+  const startTime = formatTimeStr(raw.scheduledLocalTime ?? raw.startTime, "");
   const endTime = formatTimeStr(raw.endTime, "");
 
   return {

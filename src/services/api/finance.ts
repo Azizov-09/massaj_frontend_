@@ -1,7 +1,13 @@
 import { normalizeAccount } from "./account";
-import { getAllPages } from "./pagination";
+import { getAllPages, getPaginatedPage } from "./pagination";
 import type { ApiClient } from "./client";
-import type { Payment, Transaction, PaymentMethod } from "@/types";
+import type {
+  DebtorSummary,
+  PaginatedResult,
+  Payment,
+  PaymentMethod,
+  Transaction,
+} from "@/types";
 
 
 
@@ -65,9 +71,62 @@ export function normalizeTransaction(raw: any): Transaction {
     appointmentId: raw.appointmentId ? String(raw.appointmentId) : undefined,
     paymentId: raw.paymentId ? String(raw.paymentId) : undefined,
     description: raw.description || "",
-    date: raw.date || raw.createdAt || new Date().toISOString(),
+    date: raw.occurredAt || raw.date || raw.createdAt || new Date().toISOString(),
     createdAt: raw.createdAt || new Date().toISOString(),
-    createdBy: String(raw.createdBy || raw.userId || "system"),
+    createdBy: String(raw.actorUserId || raw.createdBy || raw.userId || "system"),
+  };
+}
+
+interface RawDebtorChild {
+  id?: unknown;
+  firstName?: unknown;
+  lastName?: unknown;
+  fullName?: unknown;
+}
+
+interface RawDebtorPayload {
+  parentId?: unknown;
+  net?: unknown;
+  debt?: unknown;
+  balance?: unknown;
+  fullName?: unknown;
+  phone?: unknown;
+  parent?: {
+    id?: unknown;
+    fullName?: unknown;
+    phone?: unknown;
+  };
+  children?: RawDebtorChild[];
+}
+
+export function normalizeDebtor(rawInput: unknown): DebtorSummary {
+  const raw = (rawInput && typeof rawInput === "object"
+    ? rawInput
+    : {}) as RawDebtorPayload;
+  const net = Number(raw?.net ?? -Number(raw?.debt ?? 0));
+  const debt = Math.max(0, Number(raw?.debt ?? -net));
+  const balance = Math.max(0, Number(raw?.balance ?? net));
+  const parentId = String(raw?.parentId || raw?.parent?.id || "");
+  return {
+    parentId,
+    debt,
+    balance,
+    net,
+    parent: {
+      id: parentId,
+      fullName: String(raw?.parent?.fullName || raw?.fullName || "Ota-ona"),
+      phone: String(raw?.parent?.phone || raw?.phone || ""),
+    },
+    children: Array.isArray(raw?.children)
+      ? raw.children.map((c) => ({
+          id: String(c.id),
+          firstName: String(c.firstName || ""),
+          lastName: String(c.lastName || ""),
+          fullName: String(
+            c.fullName || `${c.firstName || ""} ${c.lastName || ""}`.trim(),
+          ),
+        }))
+      : [],
   };
 }
 
@@ -94,6 +153,8 @@ export class FinanceApi {
   public async getTransactions(params?: {
     parentId?: string;
     childId?: string;
+    from?: string;
+    to?: string;
     page?: number;
     limit?: number;
   }): Promise<Transaction[]> {
@@ -105,8 +166,21 @@ export class FinanceApi {
         normalizeTransaction,
       );
     const res = await this.client.get<any>("/transactions", params);
-    const list = Array.isArray(res) ? res : res?.data || res?.items || [];
+    const list = Array.isArray(res) ? res : res?.items || res?.data || [];
     return list.map(normalizeTransaction);
+  }
+
+  public async getDebtorsPage(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<DebtorSummary>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/debtors",
+      params,
+      normalizeDebtor,
+    );
+    return { items: res.items, meta: res.meta };
   }
 
   public async getParentBalance(

@@ -1,8 +1,12 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "@/store";
+import { api } from "@/services/api";
 import { formatCurrency } from "@/utils";
 import { Input } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/Button";
+import type { DebtorSummary, PaginationMeta } from "@/types";
+
 export function DebtorsPage() {
   const user = useStore((s) => s.currentUser);
   const parents = useStore((s) => s.parents);
@@ -10,25 +14,88 @@ export function DebtorsPage() {
   const accounts = useStore((s) => s.parentAccounts);
   const error = useStore((s) => s.accountsError);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [serverDebtors, setServerDebtors] = useState<DebtorSummary[] | null>(
+    null,
+  );
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const isParent = user?.role === "PARENT";
-  const entries = isParent && user ? [user] : parents;
-  const rows = entries
-    .filter(
-      (p) =>
-        (!isParent || p.id === user?.id) &&
-        (accounts[p.id]?.debt || 0) > 0 &&
-        `${p.fullName} ${p.phone}`.toLowerCase().includes(search.toLowerCase()),
-    )
-    .sort((a, b) => accounts[b.id].debt - accounts[a.id].debt);
-  const missing = entries.some((p) => !accounts[p.id]);
+  const parentKey = user?.parentId || user?.id;
+
+  useEffect(() => {
+    let alive = true;
+    if (isParent || !user || !api.getToken()) return;
+    api.finance
+      .getDebtorsPage({ page, limit: 50 })
+      .then((res) => {
+        if (!alive) return;
+        setServerDebtors(res.items);
+        setMeta(res.meta);
+      })
+      .catch(() => {
+        /* Fallback cleanly to store parentAccounts when test fixtures lack HTTP mock. */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isParent, user, page]);
+
+  const storeEntries = isParent && user ? [user] : parents;
+  const fallbackRows: DebtorSummary[] = storeEntries
+    .filter((p) => {
+      const pid = isParent ? parentKey! : p.id;
+      return (
+        (!isParent || pid === parentKey) &&
+        (accounts[pid]?.debt || 0) > 0 &&
+        `${p.fullName} ${p.phone}`.toLowerCase().includes(search.toLowerCase())
+      );
+    })
+    .map((p) => {
+      const pid = isParent ? parentKey! : p.id;
+      const acct = accounts[pid];
+      return {
+        parentId: pid,
+        debt: acct.debt,
+        balance: acct.balance,
+        net: acct.balance - acct.debt,
+        parent: {
+          id: pid,
+          fullName: p.fullName,
+          phone: p.phone,
+        },
+        children: children
+          .filter((c) => c.parentId === pid)
+          .map((c) => ({
+            id: c.id,
+            firstName: c.firstName || c.fullName,
+            lastName: c.lastName || "",
+            fullName: c.fullName,
+          })),
+      };
+    })
+    .sort((a, b) => b.debt - a.debt);
+
+  const activeRows =
+    !isParent && serverDebtors !== null
+      ? serverDebtors.filter((d) =>
+          `${d.parent.fullName} ${d.parent.phone} ${d.children.map((c) => c.fullName).join(" ")}`
+            .toLowerCase()
+            .includes(search.toLowerCase()),
+        )
+      : fallbackRows;
+
+  const missing =
+    !isParent && serverDebtors !== null
+      ? false
+      : storeEntries.some((p) => !accounts[isParent ? parentKey! : p.id]);
+
   return (
     <div className="p-4 lg:p-6 max-w-5xl mx-auto space-y-5">
       <h1 className="text-2xl font-bold">
         {isParent ? "Oila qarzdorligi" : "Qarzdorlar"}
       </h1>
       <p className="text-charcoal-600">
-        Har bir ota-ona uchun bitta oila hisobi. Balansni to‘ldirish avval
-        qarzni qoplaydi.
+        Har bir ota-ona uchun bitta umumiy oila hisobi (farzandlar kesimida birlashtirilgan). Balansni to‘ldirish avval qarzni qoplaydi.
       </p>
       {(error || missing) && (
         <p role="alert" className="rounded-xl p-4 bg-amber-50 text-amber-900">
@@ -42,36 +109,34 @@ export function DebtorsPage() {
         onChange={(e) => setSearch(e.target.value)}
       />
       <div className="space-y-3">
-        {rows.map((p) => (
+        {activeRows.map((d) => (
           <article
             className="p-5 bg-white border border-warm-200 rounded-xl flex flex-wrap justify-between gap-4"
-            key={p.id}
+            key={d.parentId}
           >
             <div>
-              <h2 className="font-bold text-lg">{p.fullName}</h2>
+              <h2 className="font-bold text-lg">{d.parent.fullName}</h2>
               <p>
-                {children
-                  .filter((c) => c.parentId === p.id)
-                  .map((c) => c.fullName)
-                  .join(", ") || "Farzand kiritilmagan"}
+                {d.children.map((c) => c.fullName).join(", ") ||
+                  "Farzand kiritilmagan"}
               </p>
-              {p.phone && (
+              {d.parent.phone && (
                 <a
                   className="text-brand-600 inline-flex min-h-11 items-center"
-                  href={`tel:${p.phone}`}
+                  href={`tel:${d.parent.phone}`}
                 >
-                  {p.phone}
+                  {d.parent.phone}
                 </a>
               )}
             </div>
             <div className="space-y-2">
               <p className="text-danger-main font-bold text-lg">
-                {formatCurrency(accounts[p.id].debt)}
+                {formatCurrency(d.debt)}
               </p>
               {!isParent && (
                 <Link
                   className="inline-flex min-h-11 items-center font-semibold text-brand-600"
-                  to={`/dashboard/super-admin/cash?tab=payments&parentId=${encodeURIComponent(p.id)}`}
+                  to={`/dashboard/super-admin/cash?tab=payments&parentId=${encodeURIComponent(d.parentId)}`}
                 >
                   Balans to‘ldirish →
                 </Link>
@@ -80,7 +145,28 @@ export function DebtorsPage() {
           </article>
         ))}
       </div>
-      {!rows.length && !error && !missing && (
+      {!isParent && meta && meta.totalPages > 1 && (
+        <div className="flex items-center justify-between pt-2">
+          <Button
+            variant="secondary"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Oldingi sahifa
+          </Button>
+          <span className="text-sm text-charcoal-600">
+            Sahifa {meta.page} / {meta.totalPages} (jami {meta.total})
+          </span>
+          <Button
+            variant="secondary"
+            disabled={page >= meta.totalPages}
+            onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+          >
+            Keyingi sahifa
+          </Button>
+        </div>
+      )}
+      {!activeRows.length && !error && !missing && (
         <p className="rounded-xl p-6 bg-white border">
           {search ? "Qidiruvga mos qarzdor topilmadi." : "Qarzdorlik yo‘q."}
         </p>

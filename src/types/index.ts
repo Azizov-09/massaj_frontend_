@@ -37,13 +37,16 @@ export type PaymentMethod = "CASH" | "CARD" | "TRANSFER";
 
 export interface BaseUser {
   id: string;
+  authUserId?: string;
   fullName: string;
   phone: string;
   role: UserRole;
   status: EntityStatus;
   avatar?: string;
   createdAt: string;
-  specialistId?: string;
+  specialistId?: string | null;
+  parentId?: string | null;
+  specialistLinkCode?: "OWNER_SPECIALIST_LINK_REQUIRED" | null;
 }
 
 export interface AdminUser extends BaseUser {
@@ -56,6 +59,7 @@ export interface AdminUser extends BaseUser {
 export interface Specialist extends BaseUser {
   role: "SPECIALIST";
   specialization: string;
+  specialistId?: string | null;
   user?: {
     id?: string;
     fullName?: string;
@@ -68,6 +72,7 @@ export interface Specialist extends BaseUser {
 
 export interface Parent extends BaseUser {
   role: "PARENT";
+  parentId?: string;
   childrenIds: string[];
   address?: string;
   notes?: string;
@@ -77,12 +82,15 @@ export interface Parent extends BaseUser {
 
 export interface Child {
   id: string;
+  childId?: string;
   fullName: string;
   firstName?: string;
   lastName?: string;
   dateOfBirth: string; // ISO date
   gender: Gender;
   parentId: string;
+  primaryParentId?: string | null;
+  childParentId?: string;
   phone?: string;
   address?: string;
   emergencyContact?: string;
@@ -186,11 +194,19 @@ export interface AttendanceRecord {
 // ─── Assessment ───────────────────────────────────────────
 
 export interface AssessmentScores {
-  movement: number; // 1-5 scale
-  coordination: number;
-  flexibility: number;
-  activityTolerance: number;
-  sessionResponse: number;
+  movement: number | null; // 1-5 scale or null if not recorded
+  coordination: number | null;
+  flexibility: number | null;
+  activityTolerance: number | null;
+  sessionResponse: number | null;
+}
+
+export interface AssessmentLegacyText {
+  movement: string | null;
+  coordination: string | null;
+  flexibility: string | null;
+  activityTolerance: string | null;
+  sessionResponse: string | null;
 }
 
 export interface Assessment {
@@ -203,6 +219,7 @@ export interface Assessment {
   specialist?: Partial<Specialist>;
   sessionId?: string;
   scores: AssessmentScores;
+  legacyText?: AssessmentLegacyText;
   professionalObservation: string;
   assessedAt?: string;
   assessmentDate?: string;
@@ -211,6 +228,12 @@ export interface Assessment {
 }
 
 // ─── Progress ─────────────────────────────────────────────
+
+export interface ProgressAuthor {
+  id: string;
+  fullName: string;
+  role: UserRole;
+}
 
 export interface ProgressNote {
   id: string;
@@ -221,6 +244,8 @@ export interface ProgressNote {
   specialistName?: string;
   specialist?: Partial<Specialist>;
   recordedBy?: string | null;
+  authorUserId?: string | null;
+  author?: ProgressAuthor | null;
   sessionId?: string;
   note: string;
   occurredAt?: string;
@@ -278,7 +303,9 @@ export type NotificationType =
   | "schedule"
   | "session"
   | "assessment"
-  | "system";
+  | "progress"
+  | "system"
+  | "security";
 
 export interface Notification {
   id: string;
@@ -287,10 +314,11 @@ export interface Notification {
   title: string;
   message: string;
   isRead: boolean;
+  readAt?: string | null;
   relatedEntity?: {
-    type: "appointment" | "child" | "session" | "payment" | "specialist";
-    id: string;
-  };
+    type: string;
+    id: string | null;
+  } | null;
   createdAt: string;
 }
 
@@ -306,7 +334,8 @@ export type ActivityAction =
   | "LOGOUT"
   | "COMPLETE"
   | "CANCEL"
-  | "PAYMENT";
+  | "PAYMENT"
+  | (string & {});
 
 export type ActivityEntity =
   | "child"
@@ -319,18 +348,83 @@ export type ActivityEntity =
   | "payment"
   | "service"
   | "assessment"
-  | "user";
+  | "user"
+  | (string & {});
 
 export interface ActivityLog {
   id: string;
-  actorId: string;
-  actorName: string;
-  actorRole: UserRole;
+  actorId: string | null;
+  actorName: string | null;
+  actorRole: UserRole | null;
   action: ActivityAction;
   entity: ActivityEntity;
-  entityId: string;
+  entityId: string | null;
   description: string;
   timestamp: string;
+}
+
+// ─── Analytics & Pagination ───────────────────────────────
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  meta: PaginationMeta;
+}
+
+export interface DebtorSummary {
+  parentId: string;
+  debt: number;
+  balance: number;
+  net: number;
+  parent: {
+    id: string;
+    fullName: string;
+    phone: string;
+  };
+  children: Array<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    fullName: string;
+  }>;
+}
+
+export interface DashboardAnalytics {
+  timeZone: string;
+  localToday: string;
+  activeChildren: number;
+  activeSpecialists: number;
+  todayAppointments: number;
+  todayPresent: number;
+  todayAbsent: number;
+  todayPending: number;
+  todayAttendanceSummary: {
+    total: number;
+    present: number;
+    absent: number;
+    pending: number;
+  };
+  todayReceipts: number;
+  monthlyReceipts: number;
+  totalReceipts: number;
+  todayPerformedServiceFees: number;
+  monthlyPerformedServiceFees: number;
+  netPerformedServiceFees: number;
+  grossPerformedServiceFees: number;
+  totalChargeReversals: number;
+  totalRefunds: number;
+  familyDebt: number;
+  debtorCount: number;
+  familyDepositCredit: number;
+  attendanceRate: string;
+  absenceRate: string;
+  noShowRate: string;
 }
 
 // ─── UI State Types ──────────────────────────────────────

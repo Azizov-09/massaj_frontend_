@@ -3,10 +3,16 @@ import {
   normalizeAssessment,
   normalizeProgress,
 } from "./clinical";
-import { getAllPages } from "./pagination";
+import { getAllPages, getPaginatedPage } from "./pagination";
 import type { ApiClient } from "./client";
 import type { CreateChildDto, UpdateChildDto, LinkParentDto } from "./types";
-import type { Child } from "@/types";
+import type {
+  Assessment,
+  AttendanceRecord,
+  Child,
+  PaginatedResult,
+  ProgressNote,
+} from "@/types";
 
 export function normalizeChild(raw: any): Child {
   if (!raw) return raw;
@@ -18,17 +24,53 @@ export function normalizeChild(raw: any): Child {
       ? `${firstName} ${lastName}`.trim()
       : "Noma’lum bola");
 
+  const resolvedChildId = String(raw.childId || raw.id);
+  const links = Array.isArray(raw.parents)
+    ? (raw.parents as Array<{
+        id?: string;
+        parentId?: string;
+        isPrimary?: boolean;
+        parent?: {
+          id?: string;
+          phone?: string;
+          user?: { fullName?: string; phone?: string };
+        };
+      }>)
+    : [];
+  const primaryLink = links.find((p) => Boolean(p?.isPrimary)) ?? links[0];
+  const resolvedParentId =
+    raw.parentId ??
+    raw.primaryParentId ??
+    primaryLink?.parentId ??
+    primaryLink?.parent?.id ??
+    "";
+  const resolvedPrimaryParentId =
+    raw.primaryParentId ??
+    (primaryLink?.isPrimary
+      ? (primaryLink?.parentId ?? primaryLink?.parent?.id)
+      : undefined);
+  const resolvedChildParentId =
+    raw.childParentId ??
+    (primaryLink && (primaryLink.parentId || primaryLink.parent?.id)
+      ? primaryLink.id
+      : undefined);
+
   return {
-    id: String(raw.id),
+    id: resolvedChildId,
+    childId: resolvedChildId,
     fullName,
+    firstName: firstName || undefined,
+    lastName: lastName || undefined,
     dateOfBirth: raw.birthDate || raw.dateOfBirth || "",
     gender: raw.gender === "FEMALE" ? "FEMALE" : "MALE",
-    parentId: raw.parentId
-      ? String(raw.parentId)
-      : raw.parents?.[0]?.id
-        ? String(raw.parents[0].id)
-        : "",
-    phone: raw.phone || raw.parent?.phone,
+    parentId: resolvedParentId ? String(resolvedParentId) : "",
+    primaryParentId: resolvedPrimaryParentId
+      ? String(resolvedPrimaryParentId)
+      : null,
+    childParentId: resolvedChildParentId
+      ? String(resolvedChildParentId)
+      : undefined,
+    phone: raw.phone || raw.parent?.phone || primaryLink?.parent?.user?.phone,
     address: raw.address,
     emergencyContact: raw.emergencyContact,
     status:
@@ -89,21 +131,78 @@ export class ChildrenApi {
     return this.client.post(`/children/${childId}/parents/${parentId}`, dto);
   }
 
-  public async getAssessments(childId: string): Promise<any[]> {
-    const res = await this.client.get<any>(`/children/${childId}/assessments`);
-    return (Array.isArray(res) ? res : res?.data || []).map(
+  public async getAssessmentsPage(
+    childId: string,
+    params?: { from?: string; to?: string; page?: number; limit?: number },
+  ): Promise<PaginatedResult<Assessment>> {
+    const res = await getPaginatedPage(
+      this.client,
+      `/children/${childId}/assessments`,
+      params,
+      normalizeAssessment,
+    );
+    return { items: res.items, meta: res.meta };
+  }
+
+  public async getAssessments(
+    childId: string,
+    params?: { from?: string; to?: string; limit?: number },
+  ): Promise<Assessment[]> {
+    return getAllPages(
+      this.client,
+      `/children/${childId}/assessments`,
+      params,
       normalizeAssessment,
     );
   }
 
-  public async getProgress(childId: string): Promise<any[]> {
-    const res = await this.client.get<any>(`/children/${childId}/progress`);
-    return (Array.isArray(res) ? res : res?.data || []).map(normalizeProgress);
+  public async getProgressPage(
+    childId: string,
+    params?: { from?: string; to?: string; page?: number; limit?: number },
+  ): Promise<PaginatedResult<ProgressNote>> {
+    const res = await getPaginatedPage(
+      this.client,
+      `/children/${childId}/progress`,
+      params,
+      normalizeProgress,
+    );
+    return { items: res.items, meta: res.meta };
   }
 
-  public async getAttendance(childId: string): Promise<any[]> {
-    const res = await this.client.get<any>(`/children/${childId}/attendance`);
-    const list = Array.isArray(res) ? res : res?.data || [];
-    return list.map(normalizeAttendance);
+  public async getProgress(
+    childId: string,
+    params?: { from?: string; to?: string; limit?: number },
+  ): Promise<ProgressNote[]> {
+    return getAllPages(
+      this.client,
+      `/children/${childId}/progress`,
+      params,
+      normalizeProgress,
+    );
+  }
+
+  public async getAttendancePage(
+    childId: string,
+    params?: { from?: string; to?: string; page?: number; limit?: number },
+  ): Promise<PaginatedResult<AttendanceRecord>> {
+    const res = await getPaginatedPage(
+      this.client,
+      `/children/${childId}/attendance`,
+      params,
+      normalizeAttendance,
+    );
+    return { items: res.items, meta: res.meta };
+  }
+
+  public async getAttendance(
+    childId: string,
+    params?: { from?: string; to?: string; limit?: number },
+  ): Promise<AttendanceRecord[]> {
+    return getAllPages(
+      this.client,
+      `/children/${childId}/attendance`,
+      params,
+      normalizeAttendance,
+    );
   }
 }

@@ -1,0 +1,100 @@
+import "@testing-library/jest-dom/vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/services/api";
+import { useStore } from "@/store";
+import { ProfilePage } from "./ProfilePage";
+
+describe("ProfilePage (PATCH /auth/me & currentPassword phone protection)", () => {
+  beforeEach(() => {
+    useStore.setState({
+      currentUser: {
+        id: "auth-owner-1",
+        authUserId: "auth-owner-1",
+        fullName: "Markaz Egasi",
+        phone: "+998901234567",
+        role: "SUPER_ADMIN",
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        specialistId: null,
+        specialistLinkCode: "OWNER_SPECIALIST_LINK_REQUIRED",
+      },
+      isAuthenticated: true,
+      parents: [],
+      toasts: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("displays OWNER_SPECIALIST_LINK_REQUIRED warning and sends fullName-only PATCH /auth/me without password", async () => {
+    const updateMeSpy = vi.spyOn(api.auth, "updateMe").mockResolvedValue({
+      id: "auth-owner-1",
+      authUserId: "auth-owner-1",
+      fullName: "Yangilangan Ism",
+      phone: "+998901234567",
+      role: "SUPER_ADMIN",
+      status: "ACTIVE",
+      specialistId: null,
+      specialistLinkCode: "OWNER_SPECIALIST_LINK_REQUIRED",
+    });
+
+    render(<ProfilePage />);
+
+    expect(
+      screen.getByText(/OWNER_SPECIALIST_LINK_REQUIRED/),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("To‘liq ism"), {
+      target: { value: "Yangilangan Ism" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+
+    await waitFor(() =>
+      expect(updateMeSpy).toHaveBeenCalledWith({
+        fullName: "Yangilangan Ism",
+      }),
+    );
+  });
+
+  it("requires currentPassword when phone number changes before calling PATCH /auth/me", async () => {
+    const updateMeSpy = vi.spyOn(api.auth, "updateMe").mockResolvedValue({
+      id: "auth-owner-1",
+      authUserId: "auth-owner-1",
+      fullName: "Markaz Egasi",
+      phone: "+998909876543",
+      role: "SUPER_ADMIN",
+      status: "ACTIVE",
+    });
+
+    render(<ProfilePage />);
+
+    fireEvent.change(screen.getByLabelText("Telefon raqam"), {
+      target: { value: "+998909876543" },
+    });
+
+    const passwordInput = screen.getByLabelText(
+      /Telefonni tasdiqlash uchun joriy parol/i,
+    );
+    expect(passwordInput).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+    expect(
+      await screen.findByText(/joriy parolingizni kiriting/i),
+    ).toBeInTheDocument();
+    expect(updateMeSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(passwordInput, { target: { value: "CurrentPass!123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+
+    await waitFor(() =>
+      expect(updateMeSpy).toHaveBeenCalledWith({
+        fullName: "Markaz Egasi",
+        phone: "+998909876543",
+        currentPassword: "CurrentPass!123",
+      }),
+    );
+  });
+});

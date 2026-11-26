@@ -4,7 +4,7 @@ import {
 } from "@/services/pending-operation";
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/store";
-import { api } from "@/services/api";
+import { api, formatApiErrorMessage } from "@/services/api";
 import { WORKFLOW_UNAVAILABLE } from "@/services/api/workflow";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -92,7 +92,7 @@ export function ChildServices({
       request.current = { signature: "", key: "" };
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "Saqlanmadi. Qayta urinib ko‘ring.",
+        formatApiErrorMessage(e) || "Saqlanmadi. Qayta urinib ko‘ring.",
       );
     } finally {
       setBusy(false);

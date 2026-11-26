@@ -5,31 +5,43 @@ import type { Parent } from "@/types";
 
 export function normalizeParent(raw: any): Parent {
   if (!raw) return raw;
-  const parentId = raw.parent?.id || raw.parentId || raw.id;
+  const parentId = String(raw.parentId || raw.parent?.id || raw.id);
+  const authUserIdRaw =
+    raw.authUserId || raw.user?.authUserId || raw.user?.id || raw.userId;
   const fullName =
     raw.fullName || raw.user?.fullName || "Noma\u02bclum Ota-ona";
   const phone = raw.phone || raw.user?.phone || "";
   const address = raw.address || raw.parent?.address || "";
   const childrenIds = Array.isArray(raw.children)
-    ? raw.children.map((c: any) => String(c.id || c))
+    ? (
+        raw.children as Array<
+          string | { childId?: unknown; child?: { id?: unknown }; id?: unknown }
+        >
+      ).map((c) =>
+        typeof c === "string"
+          ? c
+          : String(c.childId || c.child?.id || c.id || ""),
+      )
     : Array.isArray(raw.childrenIds)
       ? raw.childrenIds.map(String)
       : [];
 
   return {
-    id: String(parentId),
+    id: parentId,
+    parentId,
+    authUserId: authUserIdRaw ? String(authUserIdRaw) : undefined,
     fullName,
     phone,
     address,
     role: "PARENT",
     status:
-      raw.status === "ARCHIVED"
+      raw.status === "ARCHIVED" || raw.user?.status === "ARCHIVED"
         ? "ARCHIVED"
-        : raw.status === "INACTIVE"
+        : raw.status === "INACTIVE" || raw.user?.status === "INACTIVE"
           ? "INACTIVE"
           : "ACTIVE",
     childrenIds,
-    createdAt: raw.createdAt || new Date().toISOString(),
+    createdAt: raw.createdAt || raw.user?.createdAt || new Date().toISOString(),
     avatar: raw.avatar,
     notes: raw.notes,
   };
@@ -67,16 +79,7 @@ export class ParentsApi {
     id: string,
     status: "ACTIVE" | "INACTIVE",
   ): Promise<void> {
-    try {
-      await this.client.patch(`/parents/${id}/status`, { status });
-    } catch {
-      // Fallback to dedicated activate/deactivate endpoints
-      if (status === "ACTIVE") {
-        await this.client.patch(`/parents/${id}/activate`);
-      } else {
-        await this.client.patch(`/parents/${id}/deactivate`);
-      }
-    }
+    await this.client.patch(`/parents/${id}/status`, { status });
   }
 
   /** Activate a parent account */

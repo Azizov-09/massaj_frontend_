@@ -3,7 +3,7 @@ import {
   User, Lock, Save, AlertCircle
 } from 'lucide-react';
 import { useAuth, useStore } from '@/store';
-import { api, ApiError } from '@/services/api';
+import { api, ApiError, formatApiErrorMessage } from '@/services/api';
 import { cn } from '@/utils';
 import { Card, CardHeader, CardBody, Badge, Avatar, Input } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +15,14 @@ export function ProfilePage() {
 
   const [fullName, setFullName] = useState(currentUser?.fullName || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
+  const [phoneCurrentPassword, setPhoneCurrentPassword] = useState('');
+
+  const normalizePhoneComparable = (value: string) => value.replace(/[\s()-]/g, '').trim();
+  const isPhoneChanged =
+    normalizePhoneComparable(phone) !== normalizePhoneComparable(currentUser?.phone || '');
+  const isOwnerMissingSpecialist =
+    (currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN') &&
+    (currentUser?.specialistLinkCode === 'OWNER_SPECIALIST_LINK_REQUIRED' || !currentUser?.specialistId);
 
   const [infoError, setInfoError] = useState<string | null>(null);
   const [isInfoShaking, setIsInfoShaking] = useState(false);
@@ -38,35 +46,46 @@ export function ProfilePage() {
       return;
     }
 
+    if (isPhoneChanged && !phoneCurrentPassword) {
+      setIsInfoShaking(true);
+      setTimeout(() => setIsInfoShaking(false), 600);
+      setInfoError("Telefon raqamini o'zgartirish uchun joriy parolingizni kiriting.");
+      return;
+    }
+
     setIsInfoSubmitting(true);
     try {
       if (!currentUser) throw new ApiError('Foydalanuvchi sessiyasi topilmadi.', 401);
 
-      if (currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'ADMIN') {
-        const updated = await api.admins.update(currentUser.id, {
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-        });
-        updateCurrentUser(updated);
-      } else if (currentUser.role === 'PARENT') {
-        const phoneChanged = phone.trim() !== (currentUser.phone || '');
-        if (phoneChanged) {
-          throw new ApiError("Ota-ona telefon raqamini yangilash endpointi backendda mavjud emas.", 501);
-        }
-        const updated = await api.parents.update(currentUser.id, { fullName: fullName.trim() });
-        updateCurrentUser(updated);
-      } else {
-        throw new ApiError("Mutaxassisning shaxsiy aloqa ma'lumotlarini yangilash endpointi backendda mavjud emas.", 501);
-      }
+      const updated = await api.auth.updateMe({
+        fullName: fullName.trim(),
+        ...(isPhoneChanged
+          ? {
+              phone: phone.trim(),
+              currentPassword: phoneCurrentPassword,
+            }
+          : {}),
+      });
+      updateCurrentUser({
+        fullName: updated.fullName,
+        phone: updated.phone,
+        authUserId: updated.authUserId ?? updated.id,
+        specialistId: updated.specialistId ?? currentUser.specialistId,
+        parentId: updated.parentId ?? currentUser.parentId,
+        specialistLinkCode: updated.specialistLinkCode ?? currentUser.specialistLinkCode,
+      });
+      setPhoneCurrentPassword('');
       addToast({
         type: 'success',
         title: 'Profil yangilandi',
-        description: 'Shaxsiy ma’lumotlaringiz muvaffaqiyatli saqlandi',
+        description: isPhoneChanged
+          ? "Telefon raqamingiz yangilandi va boshqa sessiyalar yopildi."
+          : 'Shaxsiy ma’lumotlaringiz muvaffaqiyatli saqlandi',
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsInfoShaking(true);
       setTimeout(() => setIsInfoShaking(false), 600);
-      setInfoError(err?.message || "Profilni yangilashda xatolik yuz berdi.");
+      setInfoError(formatApiErrorMessage(err) || "Profilni yangilashda xatolik yuz berdi.");
     } finally {
       setIsInfoSubmitting(false);
     }
@@ -119,10 +138,10 @@ export function ProfilePage() {
       setCurrentPass('');
       setNewPass('');
       setConfirmPass('');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsPassShaking(true);
       setTimeout(() => setIsPassShaking(false), 600);
-      setPassError(err?.message || "Parolni o'zgartirishda xatolik yuz berdi.");
+      setPassError(formatApiErrorMessage(err) || "Parolni o'zgartirishda xatolik yuz berdi.");
     } finally {
       setIsPassSubmitting(false);
     }
@@ -134,6 +153,21 @@ export function ProfilePage() {
         title="Mening profilim"
         description="Shaxsiy ma’lumotlar va hisob xavfsizligi sozlamalari"
       />
+
+      {isOwnerMissingSpecialist && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <div>
+            <p className="font-semibold">Mutaxassis profili biriktirilmagan (OWNER_SPECIALIST_LINK_REQUIRED)</p>
+            <p className="text-xs mt-0.5">
+              Rahbar hisobingiz bilan klinik baholash yoki rivojlanish yozuvlarini kiritish uchun administrator orqali mutaxassis profilini biriktiring.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Profile Overview Card */}
       <Card className="p-6 bg-gradient-to-r from-warm-50 to-white">
@@ -192,6 +226,17 @@ export function ProfilePage() {
               value={phone}
               onChange={e => setPhone(e.target.value)}
             />
+
+            {isPhoneChanged && (
+              <Input
+                label="Telefonni tasdiqlash uchun joriy parol"
+                type="password"
+                required
+                placeholder="••••••••"
+                value={phoneCurrentPassword}
+                onChange={e => setPhoneCurrentPassword(e.target.value)}
+              />
+            )}
 
             <div className="pt-2 flex justify-end">
               <Button type="submit" loading={isInfoSubmitting} leftIcon={<Save className="w-4 h-4" />} className="w-full sm:w-auto justify-center">

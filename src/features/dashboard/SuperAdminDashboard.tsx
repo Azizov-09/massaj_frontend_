@@ -1,49 +1,99 @@
-﻿import { Link } from "react-router-dom";
+﻿import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import { useStore } from "@/store";
 import { api } from "@/services/api";
 import { formatCurrency } from "@/utils";
+import type { DashboardAnalytics } from "@/types";
+
 export function SuperAdminDashboard() {
+  const user = useStore((s) => s.currentUser);
   const children = useStore((s) => s.children);
   const parents = useStore((s) => s.parents);
   const appointments = useStore((s) => s.appointments);
   const payments = useStore((s) => s.payments);
   const accounts = useStore((s) => s.parentAccounts);
   const accountsError = useStore((s) => s.accountsError);
-  const today = format(new Date(), "yyyy-MM-dd");
+  const [dashboard, setDashboard] = useState<DashboardAnalytics | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const isAdmin =
+      user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
+    if (!isAdmin || !api.getToken()) return;
+    api.analytics
+      .getDashboard()
+      .then((data) => {
+        if (alive && data) setDashboard(data);
+      })
+      .catch(() => {
+        /* Fallback to confirmed local store metrics without fabricating debt totals. */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user?.role]);
+
+  const today = dashboard?.localToday || format(new Date(), "yyyy-MM-dd");
   const schedule = appointments
     .filter((a) => a.date === today)
-    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    .sort((a, b) =>
+      (a.startTime || "99:99").localeCompare(b.startTime || "99:99"),
+    );
   const debtors = parents
     .filter((p) => (accounts[p.id]?.debt || 0) > 0)
     .sort((a, b) => accounts[b.id].debt - accounts[a.id].debt);
   const accountsReady = !accountsError && parents.every((p) => accounts[p.id]);
-  const stats = [
-    [
-      "Faol bolalar",
-      String(children.filter((c) => c.status === "ACTIVE").length),
-    ],
+
+  const activeChildrenCount =
+    dashboard?.activeChildren ??
+    children.filter((c) => c.status === "ACTIVE").length;
+  const todayAppointmentsCount = dashboard
+    ? String(dashboard.todayAppointments)
+    : api.workflow.enabled
+      ? String(schedule.length)
+      : "Ulanmagan";
+  const todayReceiptsValue = formatCurrency(
+    dashboard?.todayReceipts ??
+      payments
+        .filter((p) => p.date.slice(0, 10) === today)
+        .reduce((sum, p) => sum + p.amount, 0),
+  );
+  const netPerformedFeesValue = dashboard
+    ? formatCurrency(dashboard.netPerformedServiceFees)
+    : "Yuklanmagan";
+  const familyDebtValue = dashboard
+    ? formatCurrency(dashboard.familyDebt)
+    : accountsReady
+      ? formatCurrency(
+          debtors.reduce((sum, p) => sum + accounts[p.id].debt, 0),
+        )
+      : "Tasdiqlanmagan";
+
+  const stats: Array<[string, string, string?]> = [
+    ["Faol bolalar", String(activeChildrenCount)],
     [
       "Bugungi qabullar",
-      api.workflow.enabled ? String(schedule.length) : "Ulanmagan",
+      todayAppointmentsCount,
+      dashboard
+        ? `Keldi: ${dashboard.todayPresent} · Kelmadi: ${dashboard.todayAbsent} · Kutilmoqda: ${dashboard.todayPending}`
+        : undefined,
+    ],
+    ["Bugungi tushum", todayReceiptsValue, "Kassaga qayd qilingan to‘lovlar"],
+    [
+      "Bajarilgan xizmat haqlari",
+      netPerformedFeesValue,
+      dashboard
+        ? `Bugun: ${formatCurrency(dashboard.todayPerformedServiceFees)}`
+        : "O‘tkazilgan seanslar qiymati",
     ],
     [
-      "Bugungi tushum",
-      formatCurrency(
-        payments
-          .filter((p) => p.date.slice(0, 10) === today)
-          .reduce((sum, p) => sum + p.amount, 0),
-      ),
-    ],
-    [
-      "Umumiy qarz",
-      accountsReady
-        ? formatCurrency(
-            debtors.reduce((sum, p) => sum + accounts[p.id].debt, 0),
-          )
-        : "Tasdiqlanmagan",
+      "Oila qarzdorligi",
+      familyDebtValue,
+      dashboard ? `${dashboard.debtorCount} ta qarzdor oila` : undefined,
     ],
   ];
+
   return (
     <div className="p-4 lg:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap justify-between gap-4">
@@ -77,14 +127,15 @@ export function SuperAdminDashboard() {
           bolalar, xizmatlar va to‘lovlar tarixi bilan ishlash mumkin.
         </p>
       )}
-      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {stats.map(([label, value]) => (
+      <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-4">
+        {stats.map(([label, value, hint]) => (
           <article
             key={label}
             className="rounded-xl border border-warm-200 bg-white p-5"
           >
             <p className="text-sm text-charcoal-600">{label}</p>
             <p className="text-2xl font-bold mt-2">{value}</p>
+            {hint && <p className="text-xs text-charcoal-500 mt-1">{hint}</p>}
           </article>
         ))}
       </div>
@@ -136,7 +187,7 @@ export function SuperAdminDashboard() {
             Barchasi →
           </Link>
         </div>
-        {!accountsReady && (
+        {!accountsReady && !dashboard && (
           <p role="status">Oila hisoblari hali to‘liq tasdiqlanmagan.</p>
         )}
         {debtors.slice(0, 5).map((p) => (
@@ -147,7 +198,9 @@ export function SuperAdminDashboard() {
             </p>
           </div>
         ))}
-        {accountsReady && !debtors.length && <p>Qarzdorlik yo‘q.</p>}
+        {(accountsReady || dashboard) && !debtors.length && (
+          <p>{dashboard?.debtorCount ? `${dashboard.debtorCount} ta qarzdor oila mavjud.` : "Qarzdorlik yo‘q."}</p>
+        )}
       </section>
     </div>
   );

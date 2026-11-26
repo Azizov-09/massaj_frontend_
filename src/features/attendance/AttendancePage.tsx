@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { addDays, format, startOfWeek } from "date-fns";
 import { useStore } from "@/store";
-import { api } from "@/services/api";
+import { api, ApiError, formatApiErrorMessage } from "@/services/api";
 import { WORKFLOW_UNAVAILABLE } from "@/services/api/workflow";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
@@ -62,7 +62,8 @@ export function AttendancePage() {
     )
     .sort(
       (a, b) =>
-        a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
+        a.date.localeCompare(b.date) ||
+        (a.startTime || "99:99").localeCompare(b.startTime || "99:99"),
     );
   const run = async (
     input: unknown,
@@ -87,7 +88,20 @@ export function AttendancePage() {
       setOpen(false);
       request.current = { signature: "", key: "" };
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Amal tasdiqlanmadi");
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (code === "VERSION_CONFLICT") {
+        finishOperation("reception:" + (user?.id || ""), signature);
+        request.current = { signature: "", key: "" };
+        void refresh();
+      } else if (
+        code === "ASSIGNMENT_CAPACITY_EXCEEDED" ||
+        code === "LEGACY_CHARGE_EXISTS" ||
+        code === "IDEMPOTENCY_KEY_CONFLICT"
+      ) {
+        finishOperation("reception:" + (user?.id || ""), signature);
+        request.current = { signature: "", key: "" };
+      }
+      setError(formatApiErrorMessage(e) || "Amal tasdiqlanmadi");
     } finally {
       setBusy(false);
     }

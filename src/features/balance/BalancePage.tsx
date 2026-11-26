@@ -2,8 +2,9 @@
 import { formatCurrency } from "@/utils";
 export function BalancePage() {
   const user = useStore((s) => s.currentUser);
+  const parentKey = user ? user.parentId || user.id : undefined;
   const account = useStore((s) =>
-    user ? s.parentAccounts[user.id] : undefined,
+    parentKey ? s.parentAccounts[parentKey] : undefined,
   );
   const error = useStore((s) => s.accountsError);
   return (

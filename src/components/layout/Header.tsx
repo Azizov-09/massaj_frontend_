@@ -41,10 +41,11 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
   const children = useStore((s) => s.children);
   const parents = useStore((s) => s.parents);
 
+  const authUserId = currentUser?.authUserId || currentUser?.id;
   const userNotifs = notifications
     .filter(
       (n) =>
-        n.userId === currentUser?.id ||
+        n.userId === authUserId ||
         currentUser?.role === "SUPER_ADMIN" ||
         currentUser?.role === "ADMIN",
     )
@@ -87,10 +88,11 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
       ? (() => {
           const q = searchQuery.toLowerCase();
           if (currentUser?.role === "PARENT") {
+            const parentKey = currentUser.parentId || currentUser.id;
             return children
               .filter(
                 (c) =>
-                  c.parentId === currentUser.id &&
+                  c.parentId === parentKey &&
                   c.fullName.toLowerCase().includes(q),
               )
               .slice(0, 5)

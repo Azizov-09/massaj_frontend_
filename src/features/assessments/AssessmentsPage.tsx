@@ -83,8 +83,9 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
 
   const myChildIds = useMemo(() => {
     if (isParent && currentUser) {
+      const parentKey = currentUser.parentId || currentUser.id;
       return children
-        .filter((c) => c.parentId === currentUser.id)
+        .filter((c) => c.parentId === parentKey)
         .map((c) => c.id);
     }
     return [];
@@ -129,10 +130,14 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
     professionalObservation: "",
   });
 
-  // Calculate average scores helper
-  const calcAvg = (scores: AssessmentScores) => {
-    const sum = Object.values(scores).reduce((a, b) => a + b, 0);
-    return Number((sum / 5).toFixed(1));
+  // Calculate average scores helper (skips null unrecorded scores)
+  const calcAvg = (scores: AssessmentScores): number | null => {
+    const numericScores = Object.values(scores).filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v),
+    );
+    if (numericScores.length === 0) return null;
+    const sum = numericScores.reduce((a, b) => a + b, 0);
+    return Number((sum / numericScores.length).toFixed(1));
   };
 
   // Overall statistics
@@ -140,14 +145,12 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
     if (baseAssessments.length === 0) {
       return { total: 0, avgScore: 0, highCount: 0, uniqueChildren: 0 };
     }
-    const totalScore = baseAssessments.reduce(
-      (acc, a) => acc + calcAvg(a.scores),
-      0,
-    );
-    const avgScore = Number((totalScore / baseAssessments.length).toFixed(1));
-    const highCount = baseAssessments.filter(
-      (a) => calcAvg(a.scores) >= 4.0,
-    ).length;
+    const avgs = baseAssessments
+      .map((a) => calcAvg(a.scores))
+      .filter((v): v is number => v !== null);
+    const totalScore = avgs.reduce((acc, v) => acc + v, 0);
+    const avgScore = avgs.length > 0 ? Number((totalScore / avgs.length).toFixed(1)) : 0;
+    const highCount = avgs.filter((avg) => avg >= 4.0).length;
     const uniqueChildren = new Set(baseAssessments.map((a) => a.childId)).size;
 
     return {
@@ -166,6 +169,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
 
     baseAssessments.forEach((a) => {
       const avg = calcAvg(a.scores);
+      if (avg === null) return;
       if (avg >= 4.0) high++;
       else if (avg >= 3.0) medium++;
       else low++;
@@ -184,9 +188,9 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
 
         // Score filter
         const avg = calcAvg(a.scores);
-        if (scoreTab === "HIGH" && avg < 4.0) return false;
-        if (scoreTab === "MEDIUM" && (avg < 3.0 || avg >= 4.0)) return false;
-        if (scoreTab === "LOW" && avg >= 3.0) return false;
+        if (scoreTab === "HIGH" && (avg === null || avg < 4.0)) return false;
+        if (scoreTab === "MEDIUM" && (avg === null || avg < 3.0 || avg >= 4.0)) return false;
+        if (scoreTab === "LOW" && (avg === null || avg >= 3.0)) return false;
 
         // Text search
         if (search.trim()) {
@@ -297,7 +301,10 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
     }
   };
 
-  const getScoreBadge = (score: number) => {
+  const getScoreBadge = (score: number | null) => {
+    if (score === null) {
+      return "bg-warm-100 text-charcoal-500 border-warm-200 font-medium";
+    }
     if (score >= 4) {
       return "bg-emerald-50 text-emerald-700 border-emerald-200/80 font-bold";
     }
@@ -307,7 +314,10 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
     return "bg-rose-50 text-rose-700 border-rose-200/80 font-bold";
   };
 
-  const getAvgScoreBadge = (avg: number) => {
+  const getAvgScoreBadge = (avg: number | null) => {
+    if (avg === null) {
+      return "bg-warm-100 text-charcoal-500 border-warm-200";
+    }
     if (avg >= 4.0) {
       return "bg-emerald-50 text-emerald-700 border-emerald-200";
     }
@@ -417,18 +427,21 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
       className: "py-3.5",
       cell: (row) => (
         <div className="flex items-center gap-1 flex-wrap max-w-[220px]">
-          {criteriaLabels.map(({ key, label }) => (
-            <span
-              key={key}
-              title={`${label}: ${row.scores[key]} ball`}
-              className={cn(
-                "inline-flex items-center justify-center w-6 h-6 rounded-[6px] text-[11px] border tabular-nums shadow-2xs",
-                getScoreBadge(row.scores[key]),
-              )}
-            >
-              {row.scores[key]}
-            </span>
-          ))}
+          {criteriaLabels.map(({ key, label }) => {
+            const val = row.scores[key];
+            return (
+              <span
+                key={key}
+                title={`${label}: ${val !== null ? `${val} ball` : "ma'lumot yo'q"}`}
+                className={cn(
+                  "inline-flex items-center justify-center min-w-6 h-6 px-1 rounded-[6px] text-[11px] border tabular-nums shadow-2xs",
+                  getScoreBadge(val),
+                )}
+              >
+                {val !== null ? val : "—"}
+              </span>
+            );
+          })}
         </div>
       ),
     },
@@ -447,7 +460,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
             )}
           >
             <Star className="w-3 h-3 fill-current" />
-            {avg} / 5.0
+            {avg !== null ? `${avg} / 5.0` : "ma'lumot yo'q"}
           </span>
         );
       },
@@ -642,7 +655,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
             {criteriaLabels.map(({ key, label }) => {
               const init = comparison.initial.scores[key];
               const late = comparison.latest.scores[key];
-              const diff = late - init;
+              const diff = init !== null && late !== null ? late - init : null;
 
               return (
                 <div
@@ -658,17 +671,23 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
                   <div className="flex items-baseline justify-between">
                     <div className="flex items-baseline gap-1.5">
                       <span className="text-sm font-bold text-charcoal-400 tabular-nums">
-                        {init}
+                        {init !== null ? init : "—"}
                       </span>
                       <span className="text-xs text-charcoal-300">→</span>
                       <span className="text-lg font-extrabold text-charcoal-900 tabular-nums">
-                        {late}
+                        {late !== null ? late : "—"}
                       </span>
-                      <span className="text-[10px] text-charcoal-400 font-medium">
-                        / 5
-                      </span>
+                      {late !== null && (
+                        <span className="text-[10px] text-charcoal-400 font-medium">
+                          / 5
+                        </span>
+                      )}
                     </div>
-                    {diff > 0 ? (
+                    {diff === null ? (
+                      <span className="text-xs font-semibold text-charcoal-400 bg-warm-100 px-1.5 py-0.5 rounded-[4px] tabular-nums">
+                        ma'lumot yo'q
+                      </span>
+                    ) : diff > 0 ? (
                       <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-[4px] border border-emerald-200 tabular-nums">
                         +{diff}
                       </span>
@@ -683,13 +702,15 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
                     )}
                   </div>
                   <ProgressBar
-                    value={(late / 5) * 100}
+                    value={late !== null ? (late / 5) * 100 : 0}
                     fillClassName={
-                      late >= 4
-                        ? "bg-emerald-600"
-                        : late === 3
-                          ? "bg-amber-500"
-                          : "bg-rose-500"
+                      late === null
+                        ? "bg-warm-200"
+                        : late >= 4
+                          ? "bg-emerald-600"
+                          : late === 3
+                            ? "bg-amber-500"
+                            : "bg-rose-500"
                     }
                   />
                 </div>
@@ -960,37 +981,42 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
                             getAvgScoreBadge(avg),
                           )}
                         >
-                          ★ {avg} / 5.0
+                          ★ {avg !== null ? `${avg} / 5.0` : "ma'lumot yo'q"}
                         </span>
                       </div>
 
                       {/* 5 metric badges */}
                       <div className="grid grid-cols-5 gap-1.5">
-                        {criteriaLabels.map(({ key, label }) => (
-                          <div
-                            key={key}
-                            className="p-1.5 rounded-[8px] bg-warm-50 text-center border border-warm-100"
-                          >
-                            <span
-                              className="text-[10px] text-charcoal-500 block truncate"
-                              title={label}
+                        {criteriaLabels.map(({ key, label }) => {
+                          const score = asmnt.scores[key];
+                          return (
+                            <div
+                              key={key}
+                              className="p-1.5 rounded-[8px] bg-warm-50 text-center border border-warm-100"
                             >
-                              {label.split(" ")[0]}
-                            </span>
-                            <span
-                              className={cn(
-                                "inline-block text-xs font-bold mt-0.5",
-                                asmnt.scores[key] >= 4
-                                  ? "text-emerald-700"
-                                  : asmnt.scores[key] === 3
-                                    ? "text-amber-700"
-                                    : "text-rose-700",
-                              )}
-                            >
-                              {asmnt.scores[key]}
-                            </span>
-                          </div>
-                        ))}
+                              <span
+                                className="text-[10px] text-charcoal-500 block truncate"
+                                title={label}
+                              >
+                                {label.split(" ")[0]}
+                              </span>
+                              <span
+                                className={cn(
+                                  "inline-block text-xs font-bold mt-0.5",
+                                  score === null
+                                    ? "text-charcoal-400 text-[10px]"
+                                    : score >= 4
+                                      ? "text-emerald-700"
+                                      : score === 3
+                                        ? "text-amber-700"
+                                        : "text-rose-700",
+                                )}
+                              >
+                                {score !== null ? score : "ma'lumot yo'q"}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
 
                       {asmnt.professionalObservation && (
@@ -1089,7 +1115,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
                       )}
                     >
                       <Star className="w-3.5 h-3.5 fill-current" />
-                      {avg} / 5.0
+                      {avg !== null ? `${avg} / 5.0` : "ma'lumot yo'q"}
                     </span>
                   </div>
                 </div>
@@ -1101,6 +1127,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
                   </h5>
                   {criteriaLabels.map(({ key, label, desc }) => {
                     const score = viewingAssessment.scores[key];
+                    const legacyNote = viewingAssessment.legacyText?.[key];
                     return (
                       <div key={key} className="space-y-1">
                         <div className="flex items-center justify-between text-xs">
@@ -1118,19 +1145,24 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
                               getScoreBadge(score),
                             )}
                           >
-                            {score} / 5
+                            {score !== null ? `${score} / 5` : "ma'lumot yo'q"}
                           </span>
                         </div>
                         <ProgressBar
-                          value={(score / 5) * 100}
+                          value={score !== null ? (score / 5) * 100 : 0}
                           fillClassName={
-                            score >= 4
-                              ? "bg-emerald-600"
-                              : score === 3
-                                ? "bg-amber-500"
-                                : "bg-rose-500"
+                            score === null
+                              ? "bg-warm-200"
+                              : score >= 4
+                                ? "bg-emerald-600"
+                                : score === 3
+                                  ? "bg-amber-500"
+                                  : "bg-rose-500"
                           }
                         />
+                        {legacyNote && (
+                          <p className="text-[11px] text-charcoal-500">{legacyNote}</p>
+                        )}
                       </div>
                     );
                   })}

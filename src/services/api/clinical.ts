@@ -16,6 +16,14 @@ export function normalizeAttendance(raw: any): AttendanceRecord {
   };
 }
 
+function toNullableScore(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 1 && value <= 5 ? value : null;
+  }
+  return null;
+}
+
 export function normalizeAssessment(raw: any): Assessment {
   if (!raw) return raw;
   const childFullName = raw.child?.fullName ||
@@ -29,6 +37,12 @@ export function normalizeAssessment(raw: any): Assessment {
     ? (typeof rawDate === 'string' ? rawDate.split('T')[0] : new Date(rawDate).toISOString().split('T')[0])
     : new Date().toISOString().split('T')[0];
 
+  const movementScore = toNullableScore(raw.movementScore ?? raw.scores?.movement ?? raw.movement);
+  const coordinationScore = toNullableScore(raw.coordinationScore ?? raw.scores?.coordination ?? raw.coordination);
+  const flexibilityScore = toNullableScore(raw.flexibilityScore ?? raw.scores?.flexibility ?? raw.flexibility);
+  const activityToleranceScore = toNullableScore(raw.activityToleranceScore ?? raw.scores?.activityTolerance ?? raw.activityTolerance);
+  const sessionResponseScore = toNullableScore(raw.sessionResponseScore ?? raw.scores?.sessionResponse ?? raw.sessionResponse);
+
   return {
     id: String(raw.id),
     childId: String(raw.childId || raw.child?.id || raw.child_id || ''),
@@ -39,11 +53,18 @@ export function normalizeAssessment(raw: any): Assessment {
     specialist: raw.specialist || undefined,
     sessionId: raw.sessionId ? String(raw.sessionId) : undefined,
     scores: {
-      movement: Number(raw.movement ?? raw.scores?.movement ?? 3),
-      coordination: Number(raw.coordination ?? raw.scores?.coordination ?? 3),
-      flexibility: Number(raw.flexibility ?? raw.scores?.flexibility ?? 3),
-      activityTolerance: Number(raw.activityTolerance ?? raw.scores?.activityTolerance ?? 3),
-      sessionResponse: Number(raw.sessionResponse ?? raw.scores?.sessionResponse ?? 3),
+      movement: movementScore,
+      coordination: coordinationScore,
+      flexibility: flexibilityScore,
+      activityTolerance: activityToleranceScore,
+      sessionResponse: sessionResponseScore,
+    },
+    legacyText: {
+      movement: raw.legacyText?.movement ?? (typeof raw.movement === 'string' ? raw.movement : null),
+      coordination: raw.legacyText?.coordination ?? (typeof raw.coordination === 'string' ? raw.coordination : null),
+      flexibility: raw.legacyText?.flexibility ?? (typeof raw.flexibility === 'string' ? raw.flexibility : null),
+      activityTolerance: raw.legacyText?.activityTolerance ?? (typeof raw.activityTolerance === 'string' ? raw.activityTolerance : null),
+      sessionResponse: raw.legacyText?.sessionResponse ?? (typeof raw.sessionResponse === 'string' ? raw.sessionResponse : null),
     },
     professionalObservation: raw.professionalObservation || raw.observation || '',
     assessedAt: raw.assessedAt || undefined,
@@ -66,7 +87,27 @@ export function normalizeProgress(raw: any): ProgressNote {
     ? (typeof rawDate === 'string' ? rawDate.split('T')[0] : new Date(rawDate).toISOString().split('T')[0])
     : new Date().toISOString().split('T')[0];
 
-  const recordedBy = raw.recordedBy || raw.createdBy || null;
+  const authorObj =
+    raw.author && typeof raw.author === 'object'
+      ? {
+          id: String(raw.author.id),
+          fullName: String(raw.author.fullName || ''),
+          role: raw.author.role,
+        }
+      : raw.createdBy && typeof raw.createdBy === 'object'
+        ? {
+            id: String(raw.createdBy.id),
+            fullName: String(raw.createdBy.fullName || ''),
+            role: raw.createdBy.role,
+          }
+        : null;
+
+  const recordedBy: string | null =
+    typeof raw.recordedBy === 'string'
+      ? raw.recordedBy
+      : raw.recordedBy && typeof raw.recordedBy === 'object'
+        ? (typeof raw.recordedBy.fullName === 'string' ? raw.recordedBy.fullName : null)
+        : authorObj?.fullName || null;
 
   return {
     id: String(raw.id),
@@ -77,6 +118,8 @@ export function normalizeProgress(raw: any): ProgressNote {
     specialistName: specFullName || undefined,
     specialist: raw.specialist || undefined,
     recordedBy,
+    authorUserId: raw.authorUserId ?? raw.createdById ?? authorObj?.id ?? null,
+    author: authorObj,
     sessionId: raw.sessionId ? String(raw.sessionId) : undefined,
     note: raw.description || raw.note || raw.title || '',
     occurredAt: raw.occurredAt || undefined,

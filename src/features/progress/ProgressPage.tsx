@@ -52,7 +52,7 @@ interface TimelineEvent {
   content: string;
   details?: string;
   scores?: AssessmentScores;
-  avgScore?: number;
+  avgScore?: number | null;
   isFutureDate?: boolean;
   recordedBy?: string | null;
 }
@@ -77,7 +77,8 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
 
   const availableChildren = useMemo(() => {
     if (isParent && currentUser) {
-      return children.filter((c) => c.parentId === currentUser.id);
+      const parentKey = currentUser.parentId || currentUser.id;
+      return children.filter((c) => c.parentId === parentKey);
     }
     return children;
   }, [children, isParent, currentUser]);
@@ -101,10 +102,14 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
     recommendation: "",
   });
 
-  // Calculate average scores helper
-  const calcAvg = (scores: AssessmentScores) => {
-    const sum = Object.values(scores).reduce((a, b) => a + b, 0);
-    return Number((sum / 5).toFixed(1));
+  // Calculate average scores helper (skips null unrecorded values)
+  const calcAvg = (scores: AssessmentScores): number | null => {
+    const numeric = Object.values(scores).filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v),
+    );
+    if (numeric.length === 0) return null;
+    const sum = numeric.reduce((a, b) => a + b, 0);
+    return Number((sum / numeric.length).toFixed(1));
   };
 
   // Timeline events from saved progress notes and assessments
@@ -142,6 +147,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
       const sp = specialists.find((s) => s.id === asmnt.specialistId);
       const avg = calcAvg(asmnt.scores);
       const isFuture = new Date(asmnt.date).getTime() > CURRENT_TIMESTAMP;
+      const fmtScore = (v: number | null) => (v !== null ? String(v) : "ma'lumot yo'q");
       list.push({
         id: asmnt.id,
         date: asmnt.date,
@@ -150,9 +156,12 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
         specialistId: asmnt.specialistId,
         specialistName: asmnt.specialistName || sp?.fullName,
         type: "ASSESSMENT",
-        title: `Klinik baholash (O‘rtacha: ${avg} / 5)`,
+        title:
+          avg !== null
+            ? `Klinik baholash (O‘rtacha: ${avg} / 5)`
+            : "Klinik baholash (ma'lumot yo'q)",
         content: asmnt.professionalObservation,
-        details: `Harakat: ${asmnt.scores.movement}, Koordinatsiya: ${asmnt.scores.coordination}, Tonus: ${asmnt.scores.flexibility}, Chidamlilik: ${asmnt.scores.activityTolerance}, Reaksiya: ${asmnt.scores.sessionResponse}`,
+        details: `Harakat: ${fmtScore(asmnt.scores.movement)}, Koordinatsiya: ${fmtScore(asmnt.scores.coordination)}, Tonus: ${fmtScore(asmnt.scores.flexibility)}, Chidamlilik: ${fmtScore(asmnt.scores.activityTolerance)}, Reaksiya: ${fmtScore(asmnt.scores.sessionResponse)}`,
         scores: asmnt.scores,
         avgScore: avg,
         isFutureDate: isFuture,
@@ -940,28 +949,31 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
                             <div className="flex items-center justify-between text-xs font-bold text-charcoal-800">
                               <span>Klinik baholash shkalasi (5 ballik)</span>
                               <span className="text-brand-700">
-                                O‘rtacha: {evt.avgScore} / 5.0
+                                O‘rtacha:{" "}
+                                {evt.avgScore !== null && evt.avgScore !== undefined
+                                  ? `${evt.avgScore} / 5.0`
+                                  : "ma'lumot yo'q"}
                               </span>
                             </div>
                             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 text-[11px] text-charcoal-600 font-medium">
                               <span className="bg-white p-1.5 rounded-[6px] border border-warm-200 truncate">
-                                Harakat: <strong>{evt.scores.movement}</strong>
+                                Harakat: <strong>{evt.scores.movement ?? "ma'lumot yo'q"}</strong>
                               </span>
                               <span className="bg-white p-1.5 rounded-[6px] border border-warm-200 truncate">
                                 Koordinatsiya:{" "}
-                                <strong>{evt.scores.coordination}</strong>
+                                <strong>{evt.scores.coordination ?? "ma'lumot yo'q"}</strong>
                               </span>
                               <span className="bg-white p-1.5 rounded-[6px] border border-warm-200 truncate">
                                 Mushak tonusi:{" "}
-                                <strong>{evt.scores.flexibility}</strong>
+                                <strong>{evt.scores.flexibility ?? "ma'lumot yo'q"}</strong>
                               </span>
                               <span className="bg-white p-1.5 rounded-[6px] border border-warm-200 truncate">
                                 Chidamlilik:{" "}
-                                <strong>{evt.scores.activityTolerance}</strong>
+                                <strong>{evt.scores.activityTolerance ?? "ma'lumot yo'q"}</strong>
                               </span>
                               <span className="bg-white p-1.5 rounded-[6px] border border-warm-200 truncate">
                                 Reaksiya:{" "}
-                                <strong>{evt.scores.sessionResponse}</strong>
+                                <strong>{evt.scores.sessionResponse ?? "ma'lumot yo'q"}</strong>
                               </span>
                             </div>
                           </div>
@@ -1178,7 +1190,11 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
                         5 ballik klinik mezonlar ko‘rsatkichi
                       </span>
                       <span className="text-xs font-bold text-brand-700 bg-brand-50 px-2 py-0.5 rounded-[6px] border border-brand-200">
-                        O‘rtacha: {selectedEvent.avgScore} / 5.0
+                        O‘rtacha:{" "}
+                        {selectedEvent.avgScore !== null &&
+                        selectedEvent.avgScore !== undefined
+                          ? `${selectedEvent.avgScore} / 5.0`
+                          : "ma'lumot yo'q"}
                       </span>
                     </div>
 
@@ -1216,17 +1232,19 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
                               {item.label}
                             </span>
                             <span className="font-bold text-charcoal-900 tabular-nums">
-                              {item.val} / 5
+                              {item.val !== null ? `${item.val} / 5` : "ma'lumot yo'q"}
                             </span>
                           </div>
                           <ProgressBar
-                            value={(item.val / 5) * 100}
+                            value={item.val !== null ? (item.val / 5) * 100 : 0}
                             fillClassName={
-                              item.val >= 4
-                                ? "bg-emerald-600"
-                                : item.val === 3
-                                  ? "bg-amber-500"
-                                  : "bg-rose-500"
+                              item.val === null
+                                ? "bg-warm-200"
+                                : item.val >= 4
+                                  ? "bg-emerald-600"
+                                  : item.val === 3
+                                    ? "bg-amber-500"
+                                    : "bg-rose-500"
                             }
                           />
                         </div>

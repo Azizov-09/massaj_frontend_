@@ -24,10 +24,12 @@ export function ActivityLogsPage() {
       if (entityFilter && log.entity !== entityFilter) return false;
       if (search) {
         const q = search.toLowerCase();
+        const actorLabel = (log.actorName || 'Tizim').toLowerCase();
+        const entityIdLabel = (log.entityId || '').toLowerCase();
         return (
-          log.actorName.toLowerCase().includes(q) ||
+          actorLabel.includes(q) ||
           log.description.toLowerCase().includes(q) ||
-          log.entityId.toLowerCase().includes(q)
+          entityIdLabel.includes(q)
         );
       }
       return true;
@@ -155,35 +157,40 @@ export function ActivityLogsPage() {
           </div>
         ) : (
           <div className="divide-y divide-warm-100">
-            {filteredLogs.map(log => (
-              <div
-                key={log.id}
-                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-warm-50/50 transition-colors"
-              >
-                <div className="flex items-center gap-3.5">
-                  <Avatar name={log.actorName} size="sm" />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs sm:text-sm font-bold text-charcoal-900">{log.actorName}</span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[6px] bg-warm-100 text-charcoal-600 border border-warm-200/70">
-                        {log.actorRole}
+            {filteredLogs.map(log => {
+              const displayActorName = log.actorName || 'Tizim';
+              return (
+                <div
+                  key={log.id}
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-warm-50/50 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <Avatar name={displayActorName} size="sm" />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs sm:text-sm font-bold text-charcoal-900">{displayActorName}</span>
+                        {log.actorRole && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[6px] bg-warm-100 text-charcoal-600 border border-warm-200/70">
+                            {log.actorRole}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-charcoal-600 mt-0.5">{log.description}</p>
+                      <span className="text-[11px] font-mono text-charcoal-400">
+                        Ob’ekt: {log.entity}{log.entityId ? ` #${log.entityId}` : ''}
                       </span>
                     </div>
-                    <p className="text-xs text-charcoal-600 mt-0.5">{log.description}</p>
-                    <span className="text-[11px] font-mono text-charcoal-400">
-                      Ob’ekt: {log.entity} #{log.entityId}
+                  </div>
+
+                  <div className="flex items-center sm:flex-col sm:items-end gap-2 justify-between">
+                    {getActionBadge(log.action)}
+                    <span className="text-[11px] text-charcoal-400 font-medium" title={formatDate(log.timestamp)}>
+                      {formatRelativeTime(log.timestamp)}
                     </span>
                   </div>
                 </div>
-
-                <div className="flex items-center sm:flex-col sm:items-end gap-2 justify-between">
-                  {getActionBadge(log.action)}
-                  <span className="text-[11px] text-charcoal-400 font-medium" title={formatDate(log.timestamp)}>
-                    {formatRelativeTime(log.timestamp)}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>

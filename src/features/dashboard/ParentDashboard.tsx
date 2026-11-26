@@ -9,9 +9,10 @@ export function ParentDashboard() {
   const appointments = useStore((s) => s.appointments);
   const attendance = useStore((s) => s.attendance);
   const notes = useStore((s) => s.progressNotes);
-  const children = allChildren.filter((c) => c.parentId === user?.id);
+  const parentProfileId = user?.parentId || user?.id;
+  const children = allChildren.filter((c) => c.parentId === parentProfileId);
   const ids = children.map((c) => c.id);
-  const account = user ? accounts[user.id] : undefined;
+  const account = parentProfileId ? accounts[parentProfileId] : undefined;
   const upcoming = appointments
     .filter(
       (a) =>
@@ -21,7 +22,8 @@ export function ParentDashboard() {
     )
     .sort(
       (a, b) =>
-        a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
+        a.date.localeCompare(b.date) ||
+        (a.startTime || "99:99").localeCompare(b.startTime || "99:99"),
     );
   return (
     <div className="p-4 lg:p-6 max-w-5xl mx-auto space-y-6">

@@ -1,5 +1,9 @@
-﻿import { useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { format, subDays } from "date-fns";
+import { useStore } from "@/store";
+import { api } from "@/services/api";
+import { Button } from "@/components/ui/Button";
+import { formatCurrency } from "@/utils";
 import {
   AreaChart,
   Area,
@@ -9,15 +13,44 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useStore } from "@/store";
-import { Button } from "@/components/ui/Button";
-import { formatCurrency } from "@/utils";
+
 export function AnalyticsPage() {
+  const user = useStore((s) => s.currentUser);
   const transactions = useStore((s) => s.transactions);
   const accounts = useStore((s) => s.parentAccounts);
   const parents = useStore((s) => s.parents);
   const accountsError = useStore((s) => s.accountsError);
   const [days, setDays] = useState(30);
+  const [serverRevenue, setServerRevenue] = useState<{
+    cashReceipts: number;
+    netPerformedServiceFees: number;
+  } | null>(null);
+  const [serverDebt, setServerDebt] = useState<{ familyDebt: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const isAdmin = user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
+    if (!isAdmin || !api.getToken()) return;
+    const period = days === 7 ? "last7Days" : days === 30 ? "thisMonth" : "thisYear";
+    Promise.all([
+      api.analytics.getRevenue({ period }),
+      api.analytics.getDebt({ period }),
+    ])
+      .then(([rev, debt]) => {
+        if (!alive) return;
+        setServerRevenue(rev);
+        setServerDebt(debt);
+      })
+      .catch(() => {
+        /* Fallback smoothly to confirmed store aggregates if unavailable */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [days, user?.role]);
+
   const data = useMemo(
     () =>
       Array.from({ length: days }, (_, index) => {
@@ -42,6 +75,20 @@ export function AnalyticsPage() {
     [transactions, days],
   );
   const complete = !accountsError && parents.every((p) => accounts[p.id]);
+  const cashReceiptsValue =
+    serverRevenue?.cashReceipts ??
+    data.reduce((sum, d) => sum + d.Tushum, 0);
+  const netPerformedValue =
+    serverRevenue?.netPerformedServiceFees ??
+    data.reduce((sum, d) => sum + d["Xizmat haqi"], 0);
+  const familyDebtValue = serverDebt
+    ? formatCurrency(serverDebt.familyDebt)
+    : complete
+      ? formatCurrency(
+          Object.values(accounts).reduce((sum, a) => sum + a.debt, 0),
+        )
+      : "Tasdiqlanmagan";
+
   return (
     <div className="p-4 lg:p-6 max-w-6xl mx-auto space-y-5">
       <h1 className="text-2xl font-bold">Moliyaviy tahlil</h1>
@@ -58,22 +105,9 @@ export function AnalyticsPage() {
       </div>
       <div className="grid sm:grid-cols-3 gap-4">
         {[
-          [
-            "Tushum",
-            formatCurrency(data.reduce((sum, d) => sum + d.Tushum, 0)),
-          ],
-          [
-            "Bajarilgan xizmatlar haqi",
-            formatCurrency(data.reduce((sum, d) => sum + d["Xizmat haqi"], 0)),
-          ],
-          [
-            "Joriy oila qarzlari",
-            complete
-              ? formatCurrency(
-                  Object.values(accounts).reduce((sum, a) => sum + a.debt, 0),
-                )
-              : "Tasdiqlanmagan",
-          ],
+          ["Kassa tushumi", formatCurrency(cashReceiptsValue)],
+          ["Bajarilgan xizmatlar haqi (sof)", formatCurrency(netPerformedValue)],
+          ["Joriy oila qarzlari", familyDebtValue],
         ].map(([label, value]) => (
           <article key={label} className="bg-white border rounded-xl p-5">
             <p>{label}</p>

@@ -6,46 +6,160 @@ import {
   normalizeProgress,
   normalizeAttendance,
 } from "./clinical";
-import { normalizePayment } from "./finance";
-import type { Child, Assessment, ProgressNote, Payment } from "@/types";
+import { normalizePayment, normalizeTransaction } from "./finance";
+import { getAllPages, getPaginatedPage } from "./pagination";
+import type {
+  Assessment,
+  AttendanceRecord,
+  Child,
+  PaginatedResult,
+  Payment,
+  ProgressNote,
+  Transaction,
+} from "@/types";
 
 export class PortalApi {
   constructor(private client: ApiClient) {}
 
-  // ─── Parent Portal ───
+  // ─── Parent Portal (Strictly Paginated & Parent-Scoped) ───
+  public async getMyChildrenPage(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<Child>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/parent/my-children",
+      params,
+      normalizeChild,
+    );
+    return { items: res.items, meta: res.meta };
+  }
+
   public async getMyChildren(): Promise<Child[]> {
-    const res = await this.client.get<any>("/parent/my-children");
-    const list = Array.isArray(res) ? res : res?.data || [];
-    return list.map(normalizeChild);
+    return getAllPages(
+      this.client,
+      "/parent/my-children",
+      { limit: 100 },
+      normalizeChild,
+    );
+  }
+
+  public async getMyAssessmentsPage(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<Assessment>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/parent/my-assessments",
+      params,
+      normalizeAssessment,
+    );
+    return { items: res.items, meta: res.meta };
   }
 
   public async getMyAssessments(): Promise<Assessment[]> {
-    const res = await this.client.get<any>("/parent/my-assessments");
-    const list = Array.isArray(res) ? res : res?.data || [];
-    return list.map(normalizeAssessment);
+    return getAllPages(
+      this.client,
+      "/parent/my-assessments",
+      { limit: 100 },
+      normalizeAssessment,
+    );
+  }
+
+  public async getMyProgressPage(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<ProgressNote>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/parent/my-progress",
+      params,
+      normalizeProgress,
+    );
+    return { items: res.items, meta: res.meta };
   }
 
   public async getMyProgress(): Promise<ProgressNote[]> {
-    const res = await this.client.get<any>("/parent/my-progress");
-    const list = Array.isArray(res) ? res : res?.data || [];
-    return list.map(normalizeProgress);
+    return getAllPages(
+      this.client,
+      "/parent/my-progress",
+      { limit: 100 },
+      normalizeProgress,
+    );
+  }
+
+  public async getMyPaymentsPage(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<Payment>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/parent/my-payments",
+      params,
+      normalizePayment,
+    );
+    return { items: res.items, meta: res.meta };
   }
 
   public async getMyPayments(): Promise<Payment[]> {
-    const res = await this.client.get<any>("/parent/my-payments");
-    const list = Array.isArray(res) ? res : res?.data || [];
-    return list.map(normalizePayment);
+    return getAllPages(
+      this.client,
+      "/parent/my-payments",
+      { limit: 100 },
+      normalizePayment,
+    );
   }
 
-  public async getMyAttendances(): Promise<any[]> {
-    const res = await this.client.get<any>("/parent/my-attendances");
-    return (Array.isArray(res) ? res : res?.data || []).map(
+  public async getMyTransactionsPage(params?: {
+    from?: string;
+    to?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<Transaction>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/parent/my-transactions",
+      params,
+      normalizeTransaction,
+    );
+    return { items: res.items, meta: res.meta };
+  }
+
+  public async getMyAttendancesPage(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<AttendanceRecord>> {
+    const res = await getPaginatedPage(
+      this.client,
+      "/parent/my-attendances",
+      params,
+      normalizeAttendance,
+    );
+    return { items: res.items, meta: res.meta };
+  }
+
+  public async getMyAttendances(): Promise<AttendanceRecord[]> {
+    return getAllPages(
+      this.client,
+      "/parent/my-attendances",
+      { limit: 100 },
       normalizeAttendance,
     );
   }
 
-  public async getMyBalance(): Promise<{ balance: number; debt: number }> {
+  public async getMyBalance(): Promise<{
+    parentId?: string;
+    balance: number;
+    debt: number;
+    net?: number;
+  }> {
     const res = await this.client.get<any>("/parent/my-balance");
-    return normalizeAccount(res);
+    const body = res?.data || res;
+    const normalized = normalizeAccount(body);
+    return {
+      ...normalized,
+      parentId: body?.parentId ? String(body.parentId) : undefined,
+      net: Number.isFinite(body?.net) ? Number(body.net) : undefined,
+    };
   }
 }

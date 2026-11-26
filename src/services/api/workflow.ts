@@ -165,7 +165,9 @@ export class ClinicWorkflowApi {
     const result: any = await this.client.get(
       this.route("assignments", childId),
     );
-    const list = Array.isArray(result) ? result : result?.data;
+    const list = Array.isArray(result)
+      ? result
+      : (result?.items ?? result?.data);
     if (!Array.isArray(list))
       throw new ApiError("Xizmatlar ro‘yxati serverdan to‘liq kelmadi.", 502);
     const items = list.map(assignment);

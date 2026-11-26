@@ -68,6 +68,13 @@ interface DataState {
   transactions: Transaction[];
   payments: Payment[];
   notifications: Notification[];
+  notificationsUnreadCount: number | null;
+  notificationsMeta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  } | null;
   activityLogs: ActivityLog[];
   clinicSettings: {
     clinicName: string;
@@ -158,6 +165,7 @@ interface Actions {
   markNotificationRead: (id: string) => void;
   markNotificationUnread: (id: string) => void;
   markAllNotificationsRead: (userId?: string, role?: UserRole) => void;
+  loadMoreNotifications: () => Promise<void>;
 
   // Activity log helper
   addActivityLog: (log: Omit<ActivityLog, "id" | "timestamp">) => void;
@@ -198,15 +206,18 @@ export const useStore = create<Store>()(
               !["SUPER_ADMIN", "ADMIN", "SPECIALIST", "PARENT"].includes(u.role)
             )
               throw new Error("Server foydalanuvchini tasdiqlamadi");
+            const authUserId = u.authUserId || u.id;
             const currentUser: any = {
-              id: u.id,
+              id: authUserId,
+              authUserId,
               fullName: u.fullName || "Foydalanuvchi",
               phone: u.phone || phone,
               role: u.role,
               status: u.status || "ACTIVE",
               createdAt: new Date().toISOString(),
-              specialistId:
-                (u as any).specialistId || (u as any).specialist?.id,
+              specialistId: u.specialistId ?? null,
+              parentId: u.parentId ?? null,
+              specialistLinkCode: u.specialistLinkCode ?? null,
             };
             set({ currentUser, isAuthenticated: true });
             get().addToast({
@@ -260,6 +271,8 @@ export const useStore = create<Store>()(
           payments: [],
           progressNotes: [],
           notifications: [],
+          notificationsUnreadCount: null,
+          notificationsMeta: null,
           activityLogs: [],
           isInitialized: false,
           isLoadingData: false,
@@ -269,7 +282,19 @@ export const useStore = create<Store>()(
       updateCurrentUser: (data) => {
         set((s) => {
           if (!s.currentUser) return s;
-          const updated = { ...s.currentUser, ...data };
+          const preservedAuthId =
+            s.currentUser.authUserId || s.currentUser.id;
+          const nextParentId =
+            data.parentId !== undefined
+              ? data.parentId
+              : s.currentUser.parentId;
+          const updated = {
+            ...s.currentUser,
+            ...data,
+            id: preservedAuthId,
+            authUserId: preservedAuthId,
+            ...(nextParentId !== undefined ? { parentId: nextParentId } : {}),
+          } as AdminUser | Specialist | Parent;
           if (
             s.currentUser.role === "SUPER_ADMIN" ||
             s.currentUser.role === "ADMIN"
@@ -278,10 +303,13 @@ export const useStore = create<Store>()(
               currentUser: updated as AdminUser,
             };
           } else if (s.currentUser.role === "PARENT") {
+            const parentProfileId = updated.parentId || s.currentUser.parentId;
             return {
               currentUser: updated as Parent,
               parents: s.parents.map((p) =>
-                p.id === updated.id ? (updated as Parent) : p,
+                p.id === parentProfileId
+                  ? ({ ...p, fullName: updated.fullName, phone: updated.phone } as Parent)
+                  : p,
               ),
             };
           }
@@ -305,6 +333,8 @@ export const useStore = create<Store>()(
       transactions: [],
       payments: [],
       notifications: [],
+      notificationsUnreadCount: null,
+      notificationsMeta: null,
       activityLogs: [],
       clinicSettings: {
         clinicName: "Bolalar Massaj & Reabilitatsiya Markazi",
@@ -344,11 +374,40 @@ export const useStore = create<Store>()(
         set({ isLoadingData: true, dataError: null });
         try {
           let user = get().currentUser;
+          if (user) {
+            try {
+              const me = await api.auth.getMe();
+              user = {
+                ...user,
+                fullName: me.fullName ?? user.fullName,
+                phone: me.phone || user.phone,
+                status: me.status ?? user.status,
+                id: me.authUserId || me.id,
+                authUserId: me.authUserId || me.id,
+                specialistId: me.specialistId ?? user.specialistId ?? null,
+                parentId: me.parentId ?? user.parentId ?? null,
+                specialistLinkCode:
+                  me.specialistLinkCode ?? user.specialistLinkCode ?? null,
+              } as typeof user;
+              set({ currentUser: user });
+            } catch {
+              // Keep existing session user when /auth/me fails transiently (handled per call below)
+            }
+          }
           if (user?.role === "PARENT") {
             const profile = await api.parents.getMe();
             if (!profile?.id || profile.id === "undefined")
               throw new Error("Ota-ona profili tasdiqlanmadi");
-            user = { ...user, ...profile };
+            const authUserId =
+              profile.authUserId || user.authUserId || user.id;
+            const resolvedParentId = profile.parentId || profile.id;
+            user = {
+              ...user,
+              ...profile,
+              id: authUserId,
+              authUserId,
+              parentId: resolvedParentId,
+            };
             set({ currentUser: user });
           }
           const isParent = user?.role === "PARENT";
@@ -412,9 +471,16 @@ export const useStore = create<Store>()(
                 api.children.getAttendance(childId),
               );
           const accountsRequest = isParent
-            ? api.portal.getMyBalance().then((value) => ({
-                [user!.id]: { ...value, parentId: user!.id },
-              }))
+            ? api.portal.getMyBalance().then((value) => {
+                const pid = value.parentId || user!.parentId || user!.id;
+                return {
+                  [pid]: {
+                    parentId: pid,
+                    balance: value.balance,
+                    debt: value.debt,
+                  },
+                };
+              })
             : isAdmin
               ? parentsRequest.then(async (parents) => {
                   const accounts: Record<string, ParentAccount> = {};
@@ -452,8 +518,8 @@ export const useStore = create<Store>()(
                 : emptyList(),
             isAdmin ? api.finance.getTransactions() : emptyList(),
             isAdmin ? api.platform.getSettings() : Promise.resolve(null),
-            api.platform.getNotifications(),
-            isAdmin ? api.platform.getActivityLogs() : emptyList(),
+            api.platform.getNotificationsPage({ page: 1, limit: 100 }),
+            isAdmin ? api.platform.getActivityLogs({ limit: 100 }) : emptyList(),
             assessmentsRequest,
             progressRequest,
             appointmentsRequest,
@@ -534,11 +600,27 @@ export const useStore = create<Store>()(
               Array.isArray(transactionsRes.value)
                 ? transactionsRes.value
                 : state.transactions;
-            const nextNotifications =
-              notificationsRes.status === "fulfilled" &&
-              Array.isArray(notificationsRes.value)
+            const notificationsPayload =
+              notificationsRes.status === "fulfilled" && notificationsRes.value
                 ? notificationsRes.value
+                : null;
+            const nextNotifications = Array.isArray(notificationsPayload)
+              ? notificationsPayload
+              : Array.isArray(notificationsPayload?.items)
+                ? notificationsPayload.items
                 : state.notifications;
+            const nextUnreadCount =
+              notificationsPayload &&
+              !Array.isArray(notificationsPayload) &&
+              typeof notificationsPayload.unreadCount === "number"
+                ? notificationsPayload.unreadCount
+                : state.notificationsUnreadCount;
+            const nextNotificationsMeta =
+              notificationsPayload &&
+              !Array.isArray(notificationsPayload) &&
+              notificationsPayload.meta
+                ? notificationsPayload.meta
+                : state.notificationsMeta;
             const nextLogs =
               activityLogsRes.status === "fulfilled" &&
               Array.isArray(activityLogsRes.value)
@@ -653,6 +735,8 @@ export const useStore = create<Store>()(
               payments: nextPayments,
               transactions: nextTransactions,
               notifications: nextNotifications,
+              notificationsUnreadCount: nextUnreadCount,
+              notificationsMeta: nextNotificationsMeta,
               activityLogs: nextLogs,
               clinicSettings: nextSettings,
               isLoadingData: false,
@@ -735,9 +819,10 @@ export const useStore = create<Store>()(
           }));
 
           get().addActivityLog({
-            actorId: get().currentUser?.id ?? "system",
-            actorName: get().currentUser?.fullName ?? "Sistema",
-            actorRole: (get().currentUser as BaseUser)?.role ?? "ADMIN",
+            actorId:
+              get().currentUser?.authUserId ?? get().currentUser?.id ?? null,
+            actorName: get().currentUser?.fullName ?? null,
+            actorRole: (get().currentUser as BaseUser)?.role ?? null,
             action: "CREATE",
             entity: "child",
             entityId: child.id,
@@ -1174,12 +1259,12 @@ export const useStore = create<Store>()(
         try {
           const created = await api.clinical.createAssessment({
             childId: data.childId,
-            specialistId: data.specialistId,
-            movement: data.scores.movement,
-            coordination: data.scores.coordination,
-            flexibility: data.scores.flexibility,
-            activityTolerance: data.scores.activityTolerance,
-            sessionResponse: data.scores.sessionResponse,
+            specialistId: data.specialistId || undefined,
+            movementScore: data.scores.movement,
+            coordinationScore: data.scores.coordination,
+            flexibilityScore: data.scores.flexibility,
+            activityToleranceScore: data.scores.activityTolerance,
+            sessionResponseScore: data.scores.sessionResponse,
             professionalObservation: data.professionalObservation,
           });
           const assessment: Assessment = { ...data, ...created };
@@ -1307,11 +1392,19 @@ export const useStore = create<Store>()(
       },
 
       markNotificationRead: (id) => {
-        set((s) => ({
-          notifications: s.notifications.map((n) =>
-            n.id === id ? { ...n, isRead: true } : n,
-          ),
-        }));
+        set((s) => {
+          const target = s.notifications.find((n) => n.id === id);
+          const wasUnread = Boolean(target && !target.isRead);
+          return {
+            notifications: s.notifications.map((n) =>
+              n.id === id ? { ...n, isRead: true } : n,
+            ),
+            notificationsUnreadCount:
+              wasUnread && typeof s.notificationsUnreadCount === "number"
+                ? Math.max(0, s.notificationsUnreadCount - 1)
+                : s.notificationsUnreadCount,
+          };
+        });
         api.platform.markNotificationRead(id).catch((err) => {
           console.warn(
             "[Store] Background markNotificationRead sync warning:",
@@ -1321,31 +1414,66 @@ export const useStore = create<Store>()(
       },
 
       markNotificationUnread: (id) => {
-        set((s) => ({
-          notifications: s.notifications.map((n) =>
-            n.id === id ? { ...n, isRead: false } : n,
-          ),
-        }));
+        set((s) => {
+          const target = s.notifications.find((n) => n.id === id);
+          const wasRead = Boolean(target && target.isRead);
+          return {
+            notifications: s.notifications.map((n) =>
+              n.id === id ? { ...n, isRead: false } : n,
+            ),
+            notificationsUnreadCount:
+              wasRead && typeof s.notificationsUnreadCount === "number"
+                ? s.notificationsUnreadCount + 1
+                : s.notificationsUnreadCount,
+          };
+        });
+        api.platform.markNotificationUnread(id).catch((err) => {
+          console.warn(
+            "[Store] Background markNotificationUnread sync warning:",
+            err,
+          );
+        });
       },
 
       markAllNotificationsRead: (userId, role) => {
         const isAdmin = role === "SUPER_ADMIN" || role === "ADMIN";
+        const authId =
+          get().currentUser?.authUserId || userId || get().currentUser?.id;
         set((s) => ({
           notifications: s.notifications.map((n) => {
-            if (isAdmin || !userId) {
+            if (isAdmin || !authId) {
               return { ...n, isRead: true };
             }
-            if (n.userId === userId || !n.userId) {
+            if (n.userId === authId || !n.userId) {
               return { ...n, isRead: true };
             }
             return n;
           }),
+          notificationsUnreadCount: 0,
         }));
         api.platform.markAllNotificationsRead().catch((err) => {
           console.warn(
             "[Store] Background markAllNotificationsRead sync warning:",
             err,
           );
+        });
+      },
+
+      loadMoreNotifications: async () => {
+        const meta = get().notificationsMeta;
+        if (!meta || meta.page >= meta.totalPages) return;
+        const nextPage = await api.platform.getNotificationsPage({
+          page: meta.page + 1,
+          limit: meta.limit,
+        });
+        set((s) => {
+          const existing = new Map(s.notifications.map((n) => [n.id, n]));
+          for (const item of nextPage.items) existing.set(item.id, item);
+          return {
+            notifications: [...existing.values()],
+            notificationsMeta: nextPage.meta,
+            notificationsUnreadCount: nextPage.unreadCount,
+          };
         });
       },
 

@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bell, BellRing, CheckCheck, CreditCard,
   Calendar, Activity, ClipboardCheck, Clock, Search,
-  X, Check, RotateCcw, ArrowRight, Inbox
+  X, Check, RotateCcw, ArrowRight, Inbox, ShieldAlert, TrendingUp
 } from 'lucide-react';
 import { parseISO, isToday, isYesterday, differenceInCalendarDays } from 'date-fns';
 import { useStore, useAuth } from '@/store';
@@ -17,7 +17,18 @@ import { Button } from '@/components/ui/Button';
 import { PageHeader, KpiCard } from '@/components/ui/KpiCard';
 import type { Notification, NotificationType } from '@/types';
 
-type NotificationTab = 'ALL' | 'UNREAD' | 'APPOINTMENT' | 'PAYMENT' | 'DEBT' | 'SESSION' | 'ASSESSMENT' | 'SCHEDULE' | 'SYSTEM';
+type NotificationTab =
+  | 'ALL'
+  | 'UNREAD'
+  | 'APPOINTMENT'
+  | 'PAYMENT'
+  | 'DEBT'
+  | 'SESSION'
+  | 'ASSESSMENT'
+  | 'PROGRESS'
+  | 'SCHEDULE'
+  | 'SECURITY'
+  | 'SYSTEM';
 type ReadStatusFilter = 'ALL' | 'UNREAD' | 'READ';
 type SortOrder = 'NEWEST' | 'OLDEST';
 
@@ -71,6 +82,14 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
     iconColor: 'text-teal-600',
     borderColor: 'border-teal-200/80',
   },
+  progress: {
+    label: 'Rivojlanish',
+    badgeVariant: 'info',
+    icon: TrendingUp,
+    iconBg: 'bg-emerald-50',
+    iconColor: 'text-emerald-700',
+    borderColor: 'border-emerald-200/80',
+  },
   schedule: {
     label: 'Jadval',
     badgeVariant: 'info',
@@ -78,6 +97,14 @@ const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
     iconBg: 'bg-blue-50',
     iconColor: 'text-blue-600',
     borderColor: 'border-blue-200/80',
+  },
+  security: {
+    label: 'Xavfsizlik',
+    badgeVariant: 'warning',
+    icon: ShieldAlert,
+    iconBg: 'bg-rose-50',
+    iconColor: 'text-rose-700',
+    borderColor: 'border-rose-200/80',
   },
   system: {
     label: 'Tizim',
@@ -93,6 +120,9 @@ export function NotificationsPage() {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
   const notifications = useStore(s => s.notifications);
+  const storeUnreadCount = useStore(s => s.notificationsUnreadCount);
+  const notificationsMeta = useStore(s => s.notificationsMeta);
+  const loadMoreNotifications = useStore(s => s.loadMoreNotifications);
   const markRead = useStore(s => s.markNotificationRead);
   const markUnread = useStore(s => s.markNotificationUnread);
   const markAll = useStore(s => s.markAllNotificationsRead);
@@ -102,14 +132,24 @@ export function NotificationsPage() {
   const [search, setSearch] = useState('');
   const [readFilter, setReadFilter] = useState<ReadStatusFilter>('ALL');
   const [sortOrder, setSortOrder] = useState<SortOrder>('NEWEST');
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  // Base list filtered strictly by user role
+  const authUserId = currentUser?.authUserId || currentUser?.id;
+
+  // Base list filtered strictly by authenticated User.id
   const userNotifs = useMemo(() => {
     return notifications
-      .filter(n => n.userId === currentUser?.id || currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN');
-  }, [notifications, currentUser]);
+      .filter(n => n.userId === authUserId || currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN');
+  }, [notifications, authUserId, currentUser?.role]);
 
-  const unreadTotal = useMemo(() => userNotifs.filter(n => !n.isRead).length, [userNotifs]);
+  const localUnreadCount = useMemo(
+    () => userNotifs.filter(n => !n.isRead).length,
+    [userNotifs],
+  );
+  const unreadTotal = useMemo(
+    () => (typeof storeUnreadCount === 'number' ? Math.max(storeUnreadCount, localUnreadCount) : localUnreadCount),
+    [storeUnreadCount, localUnreadCount],
+  );
 
   // Counts by category
   const categoryCounts = useMemo(() => {
@@ -121,7 +161,9 @@ export function NotificationsPage() {
       debt: 0,
       session: 0,
       assessment: 0,
+      progress: 0,
       schedule: 0,
+      security: 0,
       system: 0,
     };
     userNotifs.forEach(n => {
@@ -139,8 +181,10 @@ export function NotificationsPage() {
     { key: 'PAYMENT' as const, label: 'To‘lovlar', count: categoryCounts.payment },
     { key: 'SESSION' as const, label: 'Seanslar', count: categoryCounts.session },
     { key: 'ASSESSMENT' as const, label: 'Baholash', count: categoryCounts.assessment },
+    { key: 'PROGRESS' as const, label: 'Rivojlanish', count: categoryCounts.progress },
     { key: 'APPOINTMENT' as const, label: 'Uchrashuvlar', count: categoryCounts.appointment },
     { key: 'SCHEDULE' as const, label: 'Jadval', count: categoryCounts.schedule },
+    { key: 'SECURITY' as const, label: 'Xavfsizlik', count: categoryCounts.security },
     { key: 'SYSTEM' as const, label: 'Tizim', count: categoryCounts.system },
   ], [categoryCounts]);
 
@@ -151,20 +195,9 @@ export function NotificationsPage() {
     // Filter by active tab
     if (activeTab === 'UNREAD') {
       result = result.filter(n => !n.isRead);
-    } else if (activeTab === 'DEBT') {
-      result = result.filter(n => n.type === 'debt');
-    } else if (activeTab === 'APPOINTMENT') {
-      result = result.filter(n => n.type === 'appointment');
-    } else if (activeTab === 'PAYMENT') {
-      result = result.filter(n => n.type === 'payment');
-    } else if (activeTab === 'SESSION') {
-      result = result.filter(n => n.type === 'session');
-    } else if (activeTab === 'ASSESSMENT') {
-      result = result.filter(n => n.type === 'assessment');
-    } else if (activeTab === 'SCHEDULE') {
-      result = result.filter(n => n.type === 'schedule');
-    } else if (activeTab === 'SYSTEM') {
-      result = result.filter(n => n.type === 'system');
+    } else if (activeTab !== 'ALL') {
+      const targetType = activeTab.toLowerCase();
+      result = result.filter(n => n.type === targetType);
     }
 
     // Filter by secondary read status
@@ -245,6 +278,7 @@ export function NotificationsPage() {
       }
       if (notif.relatedEntity.type === 'child') return { path: `${basePath}/children`, label: "Bolalar sahifasiga" };
       if (notif.relatedEntity.type === 'payment') return { path: role === 'PARENT' ? `${basePath}/payments` : `${basePath}/cash?tab=transactions`, label: "To'lovlarga o'tish" };
+      if (notif.relatedEntity.type === 'progress') return { path: role === 'PARENT' ? `${basePath}/progress` : `${basePath}/children?section=progress`, label: "Rivojlanishga o'tish" };
     }
 
     if (notif.type === 'appointment' || notif.type === 'session') {
@@ -258,12 +292,13 @@ export function NotificationsPage() {
       ? { path: `${basePath}/children`, label: "Bolalar sahifasiga" }
       : { path: `${basePath}/attendance`, label: "Davomatga o'tish" };
     if (notif.type === 'assessment') return { path: role === 'PARENT' ? `${basePath}/children` : `${basePath}/children?section=assessments`, label: "Baholashga o'tish" };
+    if (notif.type === 'progress') return { path: role === 'PARENT' ? `${basePath}/progress` : `${basePath}/children?section=progress`, label: "Rivojlanishga o'tish" };
 
     return null;
   };
 
   const handleMarkAll = () => {
-    markAll(currentUser?.id, currentUser?.role);
+    markAll(authUserId, currentUser?.role);
     addToast({
       type: 'success',
       title: "Barcha bildirishnomalar o'qildi",
@@ -696,6 +731,26 @@ export function NotificationsPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {notificationsMeta && notificationsMeta.page < notificationsMeta.totalPages && (
+        <div className="flex justify-center pt-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={loadingMore}
+            onClick={async () => {
+              setLoadingMore(true);
+              try {
+                await loadMoreNotifications();
+              } finally {
+                setLoadingMore(false);
+              }
+            }}
+          >
+            Ko‘proq bildirishnoma yuklash ({notifications.length} / {notificationsMeta.total})
+          </Button>
         </div>
       )}
     </div>

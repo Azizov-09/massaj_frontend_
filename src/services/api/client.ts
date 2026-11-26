@@ -2,14 +2,49 @@
 
 export class ApiError extends Error {
   public status: number;
-  public data?: any;
+  public code?: string;
+  public requestId?: string;
+  public retryable: boolean;
+  public data?: unknown;
 
-  constructor(message: string, status: number, data?: any) {
+  constructor(
+    message: string,
+    status: number,
+    data?: unknown,
+    meta?: { code?: string; requestId?: string; retryable?: boolean },
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    const rawData =
+      data && typeof data === 'object'
+        ? (data as { code?: unknown; requestId?: unknown; retryable?: unknown })
+        : undefined;
+    this.code =
+      meta?.code ?? (typeof rawData?.code === 'string' ? rawData.code : undefined);
+    this.requestId =
+      meta?.requestId ??
+      (typeof rawData?.requestId === 'string' ? rawData.requestId : undefined);
+    this.retryable =
+      meta?.retryable ??
+      Boolean(
+        rawData?.retryable ||
+          (status === 503 && this.code === 'SERIALIZATION_RETRY_EXHAUSTED'),
+      );
   }
+}
+
+export function formatApiErrorMessage(error: unknown): string {
+  if (!error) return "Noma'lum xatolik yuz berdi.";
+  if (error instanceof ApiError) {
+    const parts = [error.message];
+    if (error.code) parts.push(`Kod: ${error.code}`);
+    if (error.requestId) parts.push(`So'rov: ${error.requestId}`);
+    return parts.length > 1 ? `${parts[0]} (${parts.slice(1).join(' · ')})` : parts[0];
+  }
+  if (error instanceof Error) return error.message;
+  return String(error);
 }
 
 export type ApiConflictField = 'phone' | 'email';
@@ -96,6 +131,7 @@ const BASE_URL = resolveDefaultBaseUrl();
 
 export interface RequestOptions extends RequestInit {
   _retry?: boolean;
+  _serializationRetryCount?: number;
 }
 
 export class ApiClient {
@@ -312,32 +348,93 @@ export class ApiClient {
           errData = { message: response.statusText };
         }
 
+        const headerRequestId =
+          typeof response.headers?.get === 'function'
+            ? (response.headers.get('x-request-id') ?? undefined)
+            : undefined;
+        const backendCode =
+          typeof errData?.code === 'string' ? errData.code : undefined;
+        const requestId =
+          typeof errData?.requestId === 'string'
+            ? errData.requestId
+            : headerRequestId;
+
+        const retryCount = options._serializationRetryCount ?? 0;
+        const isSerializationRetry =
+          response.status === 503 &&
+          backendCode === 'SERIALIZATION_RETRY_EXHAUSTED';
+        if (isSerializationRetry && retryCount < 3) {
+          const isTestRuntime =
+            (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') ||
+            Boolean(
+              (import.meta as unknown as { env?: { VITEST?: unknown } }).env?.VITEST,
+            );
+          const baseDelay = isTestRuntime ? 10 : 180 * Math.pow(2, retryCount);
+          const jitter = Math.floor(Math.random() * (isTestRuntime ? 10 : 120));
+          await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
+          return this.request<T>(
+            endpoint,
+            {
+              ...options,
+              _serializationRetryCount: retryCount + 1,
+            },
+            params,
+          );
+        }
+
         const friendlyErrors: Record<number, string> = {
           400: "Kiritilgan ma'lumotlar noto'g'ri. Iltimos, tekshirib qaytadan kiriting.",
           401: "Telefon raqami yoki parol noto'g'ri.",
           403: "Kirish taqiqlangan. Sizda bu amalni bajarish uchun ruxsat yo'q.",
           404: "So'ralgan ma'lumot yoki sahifa topilmadi.",
           405: "Server so'rovni qabul qilmadi. Iltimos, sahifani yangilang.",
-          409: "Bu ma'lumot tizimda allaqachon mavjud.",
+          409: "Ma'lumot ziddiyati yuz berdi. Sahifani yangilab qayta tekshiring.",
           422: "Kiritilgan ma'lumotlar talabga javob bermaydi.",
           429: "Juda ko'p urinish qilindi. Iltimos, 1 daqiqa kutib qaytadan urinib ko'ring.",
           500: "Serverda ichki xatolik yuz berdi. Iltimos, birozdan so'ng qayta urinib ko'ring.",
           502: "Server vaqtincha javob bermayapti. Iltimos, birozdan so'ng qayta urinib ko'ring.",
-          503: "Xizmat vaqtincha ishlamayapti. Iltimos, birozdan so'ng qayta urinib ko'ring.",
+          503: "Xizmat vaqtincha band. Iltimos, birozdan so'ng qayta urinib ko'ring.",
         };
 
-        let rawMsg = Array.isArray(errData?.message)
+        const codeMessages: Record<string, string> = {
+          VERSION_CONFLICT:
+            "Ma'lumot boshqa foydalanuvchi tomonidan o'zgartirilgan. Sahifani yangilab qayta urining.",
+          IDEMPOTENCY_KEY_CONFLICT:
+            "Bir xil amal kaliti bilan boshqa ma'lumot yuborildi. Amalni qaytadan boshlang.",
+          SERIALIZATION_RETRY_EXHAUSTED:
+            "Serverda bir vaqtning o'zida bandlik yuz berdi. Birozdan so'ng qayta urinib ko'ring.",
+          LEGACY_CHARGE_EXISTS:
+            "Ushbu qabul uchun avvalgi yechilmagan xizmat haqi yozuvi mavjud. Administrator bilan tekshiring.",
+          ASSIGNMENT_CAPACITY_EXCEEDED:
+            "Biriktirilgan xizmatdagi barcha seanslar band qilingan.",
+          ASSIGNMENT_COMPLETED_EXCEEDED:
+            "Biriktirilgan xizmatdagi barcha seanslar allaqachon bajarilgan.",
+          ATTENDANCE_ALREADY_COMMITTED:
+            "Davomat allaqachon tasdiqlangan; statusni faqat davomat buyrug'i orqali o'zgartirish mumkin.",
+          ABSENT_ALREADY_RESCHEDULED:
+            "Bu qabul boshqa kunga ko'chirilgan; eski yozuvni keldi deb belgilab bo'lmaydi.",
+          OWNER_SPECIALIST_LINK_REQUIRED:
+            "Rahbar hisobiga mutaxassis profili biriktirilmagan. Klinik yozuvlar uchun profilni bog'lang.",
+        };
+
+        const rawMsg = Array.isArray(errData?.message)
           ? errData.message.join(', ')
-          : (typeof errData?.message === 'string' ? errData.message : '');
+          : typeof errData?.message === 'string'
+            ? errData.message
+            : '';
 
         const lower = rawMsg.toLowerCase();
         let errorMessage = '';
 
-        if (lower.includes('phone number is already registered') || (lower.includes('phone') && lower.includes('already'))) {
+        if (backendCode && rawMsg && rawMsg.trim().length > 0 && response.status !== 401) {
+          errorMessage = rawMsg;
+        } else if (backendCode && codeMessages[backendCode]) {
+          errorMessage = codeMessages[backendCode];
+        } else if (lower.includes('phone number is already registered') || (lower.includes('phone') && lower.includes('already'))) {
           errorMessage = "Ushbu telefon raqami allaqachon ro'yxatdan o'tgan.";
         } else if (lower.includes('email') && (lower.includes('already') || lower.includes('exists'))) {
           errorMessage = "Ushbu email manzil allaqachon ro'yxatdan o'tgan.";
-        } else if (response.status === 409 || lower.includes('already exists') || lower.includes('conflict')) {
+        } else if (lower.includes('already exists') || (response.status === 409 && !rawMsg)) {
           errorMessage = "Bu ma'lumot tizimda allaqachon mavjud.";
         } else if (lower.includes('invalid phone or password') || lower.includes('invalid credentials')) {
           errorMessage = "Telefon raqami yoki parol noto'g'ri.";
@@ -352,7 +449,6 @@ export class ApiClient {
         } else if (lower.includes('rate limit') || lower.includes('throttl') || lower.includes('too many requests')) {
           errorMessage = "Juda ko'p urinish qilindi. Iltimos, 1 daqiqa kuting.";
         } else if (rawMsg && rawMsg.trim().length > 0) {
-          // Prioritize actual server validation message
           errorMessage = rawMsg;
         } else if (friendlyErrors[response.status]) {
           errorMessage = friendlyErrors[response.status];
@@ -360,7 +456,11 @@ export class ApiClient {
           errorMessage = `Xatolik yuz berdi (${response.status}). Iltimos, qayta urinib ko'ring.`;
         }
 
-        throw new ApiError(errorMessage, response.status, errData);
+        throw new ApiError(errorMessage, response.status, errData, {
+          code: backendCode,
+          requestId,
+          retryable: isSerializationRetry || Boolean(errData?.retryable),
+        });
       }
 
       if (response.status === 204) {

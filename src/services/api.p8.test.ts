@@ -1,0 +1,353 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, formatApiErrorMessage } from "./api";
+import { normalizeChild } from "./api/children";
+import { normalizeParent } from "./api/parents";
+import { normalizeAssessment, normalizeProgress } from "./api/clinical";
+import { normalizeActivityLog, normalizeNotification } from "./api/platform";
+import { getAllPages, getPaginatedPage } from "./api/pagination";
+import type { ApiClient } from "./api/client";
+import { useStore } from "@/store";
+
+const TEST_VALID_JWT =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSIsImV4cCI6NDEwMjQ0NDgwMH0.sig";
+
+describe("P8 Frontend Adapter Suite (B.11)", () => {
+  beforeEach(() => {
+    api.setToken(TEST_VALID_JWT);
+    api.setRefreshToken(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    api.setToken(null);
+    api.setRefreshToken(null);
+  });
+
+  it("normalizeChild keeps Child.id and parentId distinct from ChildParent.id", () => {
+    const child = normalizeChild({
+      id: "child-uuid-1",
+      firstName: "Ali",
+      lastName: "Valiyev",
+      birthDate: "2020-05-10",
+      gender: "MALE",
+      status: "ACTIVE",
+      parents: [
+        {
+          id: "child-parent-join-secondary",
+          parentId: "parent-profile-secondary",
+          isPrimary: false,
+        },
+        {
+          id: "child-parent-join-primary",
+          parentId: "parent-profile-primary",
+          isPrimary: true,
+          parent: {
+            id: "parent-profile-primary",
+            user: { fullName: "Malika", phone: "+998901234567" },
+          },
+        },
+      ],
+    });
+
+    expect(child.id).toBe("child-uuid-1");
+    expect(child.childId).toBe("child-uuid-1");
+    expect(child.parentId).toBe("parent-profile-primary");
+    expect(child.primaryParentId).toBe("parent-profile-primary");
+    expect(child.childParentId).toBe("child-parent-join-primary");
+    expect(child.parentId).not.toBe("child-parent-join-primary");
+    expect(child.parentId).not.toBe("child-parent-join-secondary");
+  });
+
+  it("normalizeParent preserves parentId separately from authUserId", () => {
+    const parent = normalizeParent({
+      id: "parent-profile-1",
+      authUserId: "auth-user-1",
+      user: {
+        id: "auth-user-1",
+        fullName: "Malika Aliyeva",
+        phone: "+998901234567",
+        status: "ACTIVE",
+      },
+      address: "Tashkent",
+      children: [{ id: "cp-row-1", childId: "child-1", isPrimary: true }],
+    });
+
+    expect(parent.id).toBe("parent-profile-1");
+    expect(parent.parentId).toBe("parent-profile-1");
+    expect(parent.authUserId).toBe("auth-user-1");
+    expect(parent.childrenIds).toEqual(["child-1"]);
+  });
+
+  it("pagination enforces limit <= 100 and parses { items, meta } across multiple pages", async () => {
+    const get = vi.fn().mockImplementation(async (_path: string, params: { page: number; limit: number }) => ({
+      items:
+        params.page === 1
+          ? Array.from({ length: 100 }, (_, i) => ({ id: `row-${i}` }))
+          : [{ id: "row-100" }],
+      meta: { page: params.page, limit: params.limit, total: 101, totalPages: 2 },
+    }));
+
+    const pageOne = await getPaginatedPage(
+      { get } as unknown as ApiClient,
+      "/debtors",
+      { page: 1, limit: 500 },
+      (raw: { id: string }) => raw,
+    );
+    expect(pageOne.meta.limit).toBe(100);
+    expect(get).toHaveBeenCalledWith("/debtors", { page: 1, limit: 100 });
+
+    const all = await getAllPages(
+      { get } as unknown as ApiClient,
+      "/parent/my-children",
+      { limit: 250 },
+      (raw: { id: string }) => raw,
+    );
+    expect(all).toHaveLength(101);
+  });
+
+  it("parses paginated { items, meta } in ChildrenApi and PortalApi", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({
+      items: [
+        {
+          id: "asmnt-1",
+          childId: "child-1",
+          specialistId: "spec-1",
+          movementScore: null,
+          coordinationScore: 4,
+          flexibilityScore: null,
+          activityToleranceScore: null,
+          sessionResponseScore: null,
+          professionalObservation: "Kuzatuv",
+          assessedAt: "2026-11-25T10:00:00.000Z",
+          child: { id: "child-1", firstName: "Ali", lastName: "Valiyev" },
+          specialist: { id: "spec-1", user: { fullName: "Dr. Karim" } },
+        },
+      ],
+      meta: { page: 1, limit: 100, total: 1, totalPages: 1 },
+    });
+
+    const assessments = await api.children.getAssessments("child-1");
+    expect(assessments).toHaveLength(1);
+    expect(assessments[0].scores.movement).toBeNull();
+    expect(assessments[0].scores.coordination).toBe(4);
+  });
+
+  it("normalizes notifications with lowercase type, relatedEntity, unreadCount, and calls PATCH /unread", async () => {
+    const legacy = normalizeNotification({
+      id: "notif-1",
+      recipientUserId: "auth-1",
+      type: "ANNOUNCEMENT",
+      title: "Eslatma",
+      message: "Tizim yangilandi",
+      readAt: null,
+      relatedEntity: { type: "PROGRESS", id: "prog-1" },
+      createdAt: "2026-11-25T10:00:00.000Z",
+    });
+
+    expect(legacy.type).toBe("system");
+    expect(legacy.isRead).toBe(false);
+    expect(legacy.userId).toBe("auth-1");
+    expect(legacy.relatedEntity).toEqual({ type: "progress", id: "prog-1" });
+
+    const progressNotif = normalizeNotification({
+      id: "notif-2",
+      userId: "auth-1",
+      type: "SECURITY",
+      title: "Parol",
+      message: "O'zgartirildi",
+      readAt: "2026-11-25T11:00:00.000Z",
+    });
+    expect(progressNotif.type).toBe("security");
+    expect(progressNotif.isRead).toBe(true);
+
+    vi.spyOn(api, "get").mockResolvedValue({
+      items: [legacy],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+      unreadCount: 7,
+    });
+    const page = await api.platform.getNotificationsPage({ page: 1, limit: 20 });
+    expect(page.unreadCount).toBe(7);
+
+    const patchSpy = vi.spyOn(api, "patch").mockResolvedValue(undefined);
+    await api.platform.markNotificationUnread("notif-1");
+    expect(patchSpy).toHaveBeenCalledWith("/notifications/notif-1/unread");
+  });
+
+  it("preserves nullable assessment scores and nullable recordedBy/activity actor fields without fake defaults", () => {
+    const assessment = normalizeAssessment({
+      id: "a1",
+      childId: "c1",
+      specialistId: "s1",
+      movement: "Erkin harakat",
+      coordination: null,
+      flexibility: null,
+      activityTolerance: null,
+      sessionResponse: null,
+      movementScore: null,
+      coordinationScore: null,
+      flexibilityScore: null,
+      activityToleranceScore: null,
+      sessionResponseScore: null,
+      professionalObservation: "Birlamchi ko'rik",
+      assessedAt: "2026-11-25",
+    });
+
+    expect(assessment.scores).toEqual({
+      movement: null,
+      coordination: null,
+      flexibility: null,
+      activityTolerance: null,
+      sessionResponse: null,
+    });
+    expect(assessment.legacyText?.movement).toBe("Erkin harakat");
+
+    const progress = normalizeProgress({
+      id: "p1",
+      childId: "c1",
+      specialistId: "s1",
+      recordedBy: "Dr. Ali",
+      authorUserId: "auth-2",
+      author: { id: "auth-2", fullName: "Dr. Ali", role: "SUPER_ADMIN" },
+      description: "Yaxshilanish",
+      occurredAt: "2026-11-25",
+    });
+    expect(progress.recordedBy).toBe("Dr. Ali");
+    expect(progress.author).toEqual({ id: "auth-2", fullName: "Dr. Ali", role: "SUPER_ADMIN" });
+
+    const sysLog = normalizeActivityLog({
+      id: "log-1",
+      actorId: null,
+      actorName: null,
+      actorRole: null,
+      action: "CLEANUP",
+      entity: "UserSession",
+      entityId: null,
+      description: "Expired sessions cleaned",
+      timestamp: "2026-11-25T10:00:00.000Z",
+    });
+    expect(sysLog.actorId).toBeNull();
+    expect(sysLog.actorName).toBeNull();
+    expect(sysLog.actorRole).toBeNull();
+  });
+
+  it("preserves backend error code and requestId and distinguishes 503 auto-retry from 409 no-retry", async () => {
+    const serializationPayload = {
+      statusCode: 503,
+      code: "SERIALIZATION_RETRY_EXHAUSTED",
+      message: "Parallel tranzaksiya band",
+      requestId: "req-503-abc",
+      retryable: true,
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ "x-request-id": "req-503-abc" }),
+        json: async () => serializationPayload,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ "x-request-id": "req-503-abc" }),
+        json: async () => serializationPayload,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ "x-request-id": "req-503-abc" }),
+        json: async () => serializationPayload,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "x-request-id": "req-200-ok" }),
+        json: async () => ({ saved: true }),
+      });
+
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await api.post<{ saved: boolean }>("/payments/top-up", {
+      parentId: "p1",
+      amount: 50000,
+      method: "CASH",
+      idempotencyKey: "fixed-idem-key-123",
+    });
+
+    expect(result).toEqual({ saved: true });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    for (const call of fetchMock.mock.calls) {
+      const init = call[1] as RequestInit;
+      expect(init.body).toBe(
+        JSON.stringify({
+          parentId: "p1",
+          amount: 50000,
+          method: "CASH",
+          idempotencyKey: "fixed-idem-key-123",
+        }),
+      );
+    }
+
+    // 409 VERSION_CONFLICT must NEVER retry
+    const conflictFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      headers: new Headers({ "x-request-id": "req-409-xyz" }),
+      json: async () => ({
+        statusCode: 409,
+        code: "VERSION_CONFLICT",
+        message: "Qabul versiyasi eskirgan",
+        requestId: "req-409-xyz",
+      }),
+    });
+    globalThis.fetch = conflictFetch as unknown as typeof fetch;
+
+    let caughtError: unknown;
+    try {
+      await api.post("/appointments/apt-1/attendance", {
+        status: "PRESENT",
+        expectedVersion: 0,
+        idempotencyKey: "idem-key-409",
+      });
+    } catch (err) {
+      caughtError = err;
+    }
+
+    expect(conflictFetch).toHaveBeenCalledTimes(1);
+    expect(caughtError).toBeInstanceOf(ApiError);
+    expect(caughtError).toMatchObject({
+      status: 409,
+      code: "VERSION_CONFLICT",
+      requestId: "req-409-xyz",
+      retryable: false,
+    });
+    expect(formatApiErrorMessage(caughtError)).toContain("VERSION_CONFLICT");
+    expect(formatApiErrorMessage(caughtError)).toContain("req-409-xyz");
+  });
+
+  it("keeps authUserId separate from parentId on login in store", async () => {
+    vi.spyOn(api.auth, "login").mockResolvedValue({
+      accessToken: "jwt-access",
+      user: {
+        id: "auth-parent-user-id",
+        authUserId: "auth-parent-user-id",
+        parentId: "parent-profile-uuid",
+        specialistId: null,
+        specialistLinkCode: null,
+        fullName: "Malika",
+        phone: "+998901234567",
+        role: "PARENT",
+        status: "ACTIVE",
+      },
+    });
+
+    const res = await useStore.getState().login("901234567", "Password123!");
+    expect(res.success).toBe(true);
+    expect(useStore.getState().currentUser).toMatchObject({
+      id: "auth-parent-user-id",
+      authUserId: "auth-parent-user-id",
+      parentId: "parent-profile-uuid",
+    });
+  });
+});
