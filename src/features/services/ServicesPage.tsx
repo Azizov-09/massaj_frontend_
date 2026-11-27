@@ -15,6 +15,7 @@ export function ServicesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Service | null>(null);
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [duration, setDuration] = useState(30);
   const [price, setPrice] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -22,6 +23,7 @@ export function ServicesPage() {
   const begin = (service?: Service) => {
     setEditing(service || null);
     setName(service?.name || "");
+    setDescription(service?.description || "");
     setDuration(service?.durationMinutes || 30);
     setPrice(service?.price || 0);
     setError("");
@@ -75,6 +77,7 @@ export function ServicesPage() {
                   variant="ghost"
                   disabled={busy}
                   onClick={async () => {
+                    if (busy) return;
                     setBusy(true);
                     setError("");
                     try {
@@ -128,18 +131,23 @@ export function ServicesPage() {
             setBusy(true);
             setError("");
             try {
-              const data = {
+              const trimmedDesc = description.trim();
+              const baseData = {
                 name: name.trim(),
                 durationMinutes: duration,
                 price,
               };
-              if (editing) await update(editing.id, data);
-              else
-                await create({
-                  ...data,
-                  description: "",
-                  status: "ACTIVE",
+              if (editing) {
+                await update(editing.id, {
+                  ...baseData,
+                  description: trimmedDesc,
                 });
+              } else {
+                await create({
+                  ...baseData,
+                  ...(trimmedDesc ? { description: trimmedDesc } : {}),
+                } as Omit<Service, "id" | "createdAt">);
+              }
               setOpen(false);
             } catch (e) {
               setError(e instanceof Error ? e.message : "Saqlanmadi");
@@ -154,6 +162,12 @@ export function ServicesPage() {
             maxLength={150}
             value={name}
             onChange={(e) => setName(e.target.value)}
+          />
+          <Input
+            label="Tavsif (ixtiyoriy)"
+            maxLength={500}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
           />
           <Input
             label="Davomiyligi (daqiqa)"

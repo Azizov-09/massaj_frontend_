@@ -48,24 +48,78 @@ function toValidDate(date: string | Date | undefined | null): Date | null {
 
 // ─── Date Formatting ─────────────────────────────────────
 
+export const CENTER_TIME_ZONE = 'Asia/Tashkent';
+
+function getCenterTimeParts(d: Date): { dateKey: string; time: string } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: CENTER_TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+    const y = parts.find((p) => p.type === 'year')?.value ?? '';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '';
+    const day = parts.find((p) => p.type === 'day')?.value ?? '';
+    const hour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+    const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+    if (y && m && day) {
+      return { dateKey: `${y}-${m}-${day}`, time: `${hour}:${minute}` };
+    }
+  } catch {
+    /* Fallback to local formatting */
+  }
+  return { dateKey: format(d, 'yyyy-MM-dd'), time: format(d, 'HH:mm') };
+}
+
+export function getCenterDateString(date: string | Date = new Date()): string {
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    return date.trim();
+  }
+  const d = toValidDate(date);
+  if (!d) return '';
+  return getCenterTimeParts(d).dateKey;
+}
+
 export function formatDate(date: string | Date | undefined | null): string {
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    const [y, m, d] = date.trim().split('-');
+    return `${d}.${m}.${y}`;
+  }
   const d = toValidDate(date);
   if (!d) return '—';
-  return format(d, 'dd.MM.yyyy');
+  const [y, m, day] = getCenterTimeParts(d).dateKey.split('-');
+  return `${day}.${m}.${y}`;
 }
 
 export function formatDateTime(date: string | Date | undefined | null): string {
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    return formatDate(date);
+  }
   const d = toValidDate(date);
   if (!d) return '—';
-  return format(d, 'dd.MM.yyyy HH:mm');
+  const { dateKey, time } = getCenterTimeParts(d);
+  const [y, m, day] = dateKey.split('-');
+  return `${day}.${m}.${y} ${time}`;
 }
 
 export function formatRelativeTime(date: string | Date | undefined | null): string {
   const d = toValidDate(date);
   if (!d) return '—';
-  if (isToday(d)) return formatDistanceToNow(d, { addSuffix: true, locale: uz });
-  if (isYesterday(d)) return `Kecha, ${format(d, 'HH:mm')}`;
-  return format(d, 'dd.MM.yyyy HH:mm');
+  const todayKey = getCenterDateString(new Date());
+  const yesterdayKey = getCenterDateString(new Date(Date.now() - 86_400_000));
+  const { dateKey, time } = getCenterTimeParts(d);
+  if (dateKey === todayKey || isToday(d)) {
+    return formatDistanceToNow(d, { addSuffix: true, locale: uz });
+  }
+  if (dateKey === yesterdayKey || isYesterday(d)) {
+    return `Kecha, ${time}`;
+  }
+  const [y, m, day] = dateKey.split('-');
+  return `${day}.${m}.${y} ${time}`;
 }
 
 export function calculateAge(dateOfBirth: string | undefined | null): number {

@@ -49,17 +49,18 @@ export function CreateParentForm({ onSuccess, onCancel }: Props) {
   };
 
   const onSubmit = async (data: FormValues) => {
+    if (isSubmitting) return;
     setSubmitError(null);
     setDuplicateField(null);
     try {
+      const trimmedAddress = data.address?.trim();
+      const trimmedNotes = data.notes?.trim();
       await createParent({
-        fullName: data.fullName,
-        phone: data.phone,
-        address: data.address,
-        notes: data.notes,
-        status: 'ACTIVE',
+        fullName: data.fullName.trim(),
+        phone: data.phone.trim(),
+        ...(trimmedAddress ? { address: trimmedAddress } : {}),
+        ...(trimmedNotes ? { notes: trimmedNotes } : {}),
         role: 'PARENT',
-        childrenIds: [],
       }, data.password);
       onSuccess();
     } catch (err: any) {

@@ -1,8 +1,9 @@
 import {
-  pendingOperation,
-  finishOperation,
+  beginPendingOperation,
+  clearPendingOperation,
+  getPendingOperation,
 } from "@/services/pending-operation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "@/store";
 import { api, formatApiErrorMessage } from "@/services/api";
 import { WORKFLOW_UNAVAILABLE } from "@/services/api/workflow";
@@ -41,9 +42,9 @@ export function ChildServices({
   });
   const [days, setDays] = useState([1, 2, 3, 4, 5, 6]);
   const [time, setTime] = useState("");
+  const userId = useStore((s) => s.currentUser?.authUserId || s.currentUser?.id || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const request = useRef({ signature: "", key: "" });
   useEffect(() => {
     void load(child.id);
   }, [child.id, load]);
@@ -67,29 +68,27 @@ export function ChildServices({
       workingDays: days,
       startTime: time || null,
     };
-    const signature = JSON.stringify(
-      extending ? { id: extending.id, count } : input,
-    );
-    if (request.current.signature !== signature)
-      request.current = {
-        signature,
-        key: pendingOperation(
-          "assignment:" + (useStore.getState().currentUser?.id || ""),
-          signature,
-        ),
-      };
+    const scope = extending ? "assignment-extend" : "assignment-create";
+    const operationId = extending ? extending.id : `${child.id}:${serviceId}:${date}`;
+    const payload = extending ? { id: extending.id, count } : input;
+    const existing = userId ? getPendingOperation(userId, scope, operationId) : null;
+    if (existing && JSON.stringify(existing.payload) !== JSON.stringify(payload)) {
+      clearPendingOperation(userId, scope, operationId);
+    }
+    const op = beginPendingOperation({
+      userId: userId || "anon",
+      scope,
+      operationId,
+      payload,
+    });
     setBusy(true);
     setError("");
     try {
-      if (extending) await extend(extending.id, count, request.current.key);
-      else await create(input, request.current.key);
-      finishOperation(
-        "assignment:" + (useStore.getState().currentUser?.id || ""),
-        signature,
-      );
+      if (extending) await extend(extending.id, count, op.idempotencyKey);
+      else await create(input, op.idempotencyKey);
+      clearPendingOperation(userId || "anon", scope, operationId);
       setOpen(false);
       setExtending(null);
-      request.current = { signature: "", key: "" };
     } catch (e) {
       setError(
         formatApiErrorMessage(e) || "Saqlanmadi. Qayta urinib ko‘ring.",

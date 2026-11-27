@@ -13,13 +13,22 @@ function ParentLedger() {
   const parentProfileId = user?.parentId || user?.id || "";
   const [rows, setRows] = useState<Transaction[]>([]);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(api.workflow.parentLedgerEnabled);
+  const [loading, setLoading] = useState(user?.role === "PARENT" && Boolean(parentProfileId));
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true;
-    if (!api.workflow.parentLedgerEnabled || user?.role !== "PARENT" || !parentProfileId) return;
-    api.workflow
-      .getMyTransactions(parentProfileId)
+    if (user?.role !== "PARENT" || !parentProfileId) return;
+    const loadLedger = async () => {
+      if (api.workflow.parentLedgerEnabled) {
+        return api.workflow.getMyTransactions(parentProfileId);
+      }
+      const res = await api.portal.getMyTransactionsPage({ page: 1, limit: 100 });
+      if (res.items.some((row) => row.parentId !== parentProfileId)) {
+        throw new Error("Hisob egasi tasdiqlanmadi.");
+      }
+      return res.items;
+    };
+    loadLedger()
       .then((value) => {
         if (alive) setRows(value);
       })
@@ -39,12 +48,6 @@ function ParentLedger() {
       <p>
         Balansga kirimlar, bajarilgan xizmatlar uchun sarflar va qaytarishlar.
       </p>
-      {!api.workflow.parentLedgerEnabled && (
-        <p role="status" className="rounded-xl p-4 bg-amber-50 text-amber-900">
-          Pul harakatlari tarixi serverga hali ulanmagan. To‘lovlaringiz va
-          joriy balans alohida bo‘limlarda mavjud.
-        </p>
-      )}
       {loading && <p role="status">Pul harakatlari yuklanmoqda…</p>}
       {error && (
         <div role="alert">
@@ -77,10 +80,7 @@ function ParentLedger() {
           </p>
         </article>
       ))}
-      {api.workflow.parentLedgerEnabled &&
-        !loading &&
-        !error &&
-        !rows.length && <p>Pul harakati yo‘q.</p>}
+      {!loading && !error && !rows.length && <p>Pul harakati yo‘q.</p>}
     </div>
   );
 }

@@ -74,6 +74,7 @@ export interface Parent extends BaseUser {
   role: "PARENT";
   parentId?: string;
   childrenIds: string[];
+  childrenCount?: number;
   address?: string;
   notes?: string;
 }

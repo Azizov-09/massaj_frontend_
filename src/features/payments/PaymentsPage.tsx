@@ -1,11 +1,12 @@
 import {
-  pendingOperation,
-  finishOperation,
+  beginPendingOperation,
+  clearPendingOperation,
+  getPendingOperation,
 } from "@/services/pending-operation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useStore } from "@/store";
-import { api, formatApiErrorMessage } from "@/services/api";
+import { api, ApiError, formatApiErrorMessage } from "@/services/api";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
@@ -31,7 +32,17 @@ export function PaymentsPage() {
   const [to, setTo] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
   const [receipt, setReceipt] = useState<Payment | null>(null);
-  const request = useRef({ signature: "", key: "" });
+  const userId = user?.authUserId || user?.id || "";
+  const [, setPendingRev] = useState(0);
+  const pendingTopUp = userId
+    ? getPendingOperation<{
+        parentId: string;
+        amount: number;
+        method: PaymentMethod;
+        note: string;
+      }>(userId, "payment-topup", "active")
+    : null;
+  const refreshPendingTopUp = () => setPendingRev((v) => v + 1);
   const parentKey = user?.parentId || user?.id;
   const rows = payments
     .filter(
@@ -51,6 +62,65 @@ export function PaymentsPage() {
       <h1 className="text-2xl font-bold">
         {canManage ? "Kassa — balans to‘ldirish" : "To‘lovlarim"}
       </h1>
+      {canManage && pendingTopUp && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2 text-sm text-amber-950">
+          <p className="font-semibold">Tugallanmagan to‘lov urinishi mavjud</p>
+          <p>
+            {parents.find((p) => p.id === pendingTopUp.payload.parentId)?.fullName || "Ota-ona"} ·{" "}
+            {formatCurrency(pendingTopUp.payload.amount)} ({getPaymentMethodLabel(pendingTopUp.payload.method)})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={busy || !api.workflow.familyTopUpEnabled}
+              onClick={async () => {
+                if (busy || !pendingTopUp) return;
+                setBusy(true);
+                setError("");
+                setSuccess("");
+                try {
+                  const p = pendingTopUp.payload;
+                  const payment = await record({
+                    parentId: p.parentId,
+                    amount: p.amount,
+                    method: p.method,
+                    notes: p.note,
+                    date: new Date().toISOString(),
+                    createdBy: userId,
+                    idempotencyKey: pendingTopUp.idempotencyKey,
+                  });
+                  clearPendingOperation(userId, "payment-topup", "active");
+                  refreshPendingTopUp();
+                  setReceipt(payment);
+                  setSuccess("To‘lov qayd qilindi va balansga qo‘shildi.");
+                } catch (e) {
+                  const code = e instanceof ApiError ? e.code : undefined;
+                  if (code === "IDEMPOTENCY_KEY_CONFLICT" || code === "VERSION_CONFLICT") {
+                    clearPendingOperation(userId, "payment-topup", "active");
+                    refreshPendingTopUp();
+                  }
+                  setError(formatApiErrorMessage(e) || "To‘lov qayd etilmadi");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Qayta yuborish
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                clearPendingOperation(userId, "payment-topup", "active");
+                refreshPendingTopUp();
+              }}
+            >
+              Bekor qilish
+            </Button>
+          </div>
+        </div>
+      )}
       {canManage && (
         <form
           className="rounded-xl bg-white border border-warm-200 p-5 space-y-4"
@@ -67,40 +137,54 @@ export function PaymentsPage() {
               setError("Ota-onani va to‘lov summasini tekshiring.");
               return;
             }
-            const signature = JSON.stringify({
+            const nextPayload = {
               parentId,
               amount: value,
               method,
               note,
-            });
-            if (signature !== request.current.signature)
-              request.current = {
-                signature,
-                key: pendingOperation(
-                  "payment:" + (useStore.getState().currentUser?.id || ""),
-                  signature,
-                ),
-              };
+            };
+            const existing = pendingTopUp;
+            const matchesExisting =
+              existing &&
+              JSON.stringify(existing.payload) === JSON.stringify(nextPayload);
+            if (existing && !matchesExisting) {
+              clearPendingOperation(userId, "payment-topup", "active");
+            }
+            const op =
+              matchesExisting && existing
+                ? existing
+                : beginPendingOperation({
+                    userId,
+                    scope: "payment-topup",
+                    operationId: "active",
+                    payload: nextPayload,
+                  });
+            refreshPendingTopUp();
             setBusy(true);
             setError("");
             setSuccess("");
             try {
               const payment = await record({
-                parentId,
-                amount: value,
-                method,
-                notes: note,
+                parentId: op.payload.parentId,
+                amount: op.payload.amount,
+                method: op.payload.method,
+                notes: op.payload.note,
                 date: new Date().toISOString(),
-                createdBy: user!.id,
-                idempotencyKey: request.current.key,
+                createdBy: userId,
+                idempotencyKey: op.idempotencyKey,
               });
-              finishOperation("payment:" + (user?.id || ""), signature);
+              clearPendingOperation(userId, "payment-topup", "active");
+              refreshPendingTopUp();
               setReceipt(payment);
               setSuccess("To‘lov qayd qilindi va balansga qo‘shildi.");
               setAmount("");
               setNote("");
-              request.current = { signature: "", key: "" };
             } catch (e) {
+              const code = e instanceof ApiError ? e.code : undefined;
+              if (code === "IDEMPOTENCY_KEY_CONFLICT") {
+                clearPendingOperation(userId, "payment-topup", "active");
+                refreshPendingTopUp();
+              }
               setError(
                 formatApiErrorMessage(e) || "To‘lov qayd etilmadi",
               );

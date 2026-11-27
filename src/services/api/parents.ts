@@ -41,9 +41,11 @@ export function normalizeParent(raw: any): Parent {
           ? "INACTIVE"
           : "ACTIVE",
     childrenIds,
+    childrenCount:
+      typeof raw._count?.children === "number" ? raw._count.children : undefined,
     createdAt: raw.createdAt || raw.user?.createdAt || new Date().toISOString(),
     avatar: raw.avatar,
-    notes: raw.notes,
+    notes: raw.notes ?? raw.parent?.notes ?? undefined,
   };
 }
 

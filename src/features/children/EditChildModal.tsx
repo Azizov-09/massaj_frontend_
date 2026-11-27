@@ -3,6 +3,7 @@ import { useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
+import { getCenterDateString } from "@/utils";
 import type { Child } from "@/types";
 export function EditChildModal({
   child,
@@ -80,7 +81,7 @@ function EditForm({
         label="Tug‘ilgan sana"
         type="date"
         required
-        max={new Date().toISOString().slice(0, 10)}
+        max={getCenterDateString()}
         value={birth}
         onChange={(e) => setBirth(e.target.value)}
       />

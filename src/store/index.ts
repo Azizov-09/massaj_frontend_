@@ -7,6 +7,11 @@ import { persist } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { generateId } from "@/utils";
 import { api } from "@/services/api";
+import {
+  beginPendingOperation,
+  clearPendingOperation,
+  clearUserPendingOperations,
+} from "@/services/pending-operation";
 import { normalizePayment } from "@/services/api/finance";
 import type {
   AdminUser,
@@ -121,22 +126,33 @@ interface Actions {
     status: "PRESENT" | "ABSENT",
     note: string,
     key: string,
+    expectedVersionOverride?: number,
   ) => Promise<void>;
   // Children
-  createChild: (data: Omit<Child, "id" | "createdAt">) => Promise<Child>;
+  createChild: (
+    data: Omit<Child, "id" | "createdAt" | "status"> & { status?: Child["status"] },
+  ) => Promise<Child>;
   updateChild: (id: string, data: Partial<Child>) => Promise<void>;
   archiveChild: (id: string) => Promise<void>;
 
   // Parents
   createParent: (
-    data: Omit<Parent, "id" | "createdAt">,
+    data: Omit<Parent, "id" | "createdAt" | "status" | "childrenIds"> & {
+      status?: Parent["status"];
+      childrenIds?: string[];
+    },
     password?: string,
   ) => Promise<Parent>;
   updateParent: (id: string, data: Partial<Parent>) => Promise<void>;
   deleteParent: (id: string) => Promise<void>;
 
   // Services
-  createService: (data: Omit<Service, "id" | "createdAt">) => Promise<Service>;
+  createService: (
+    data: Omit<Service, "id" | "createdAt" | "description" | "status"> & {
+      description?: string;
+      status?: Service["status"];
+    },
+  ) => Promise<Service>;
   updateService: (id: string, data: Partial<Service>) => Promise<void>;
   archiveService: (id: string) => Promise<void>;
   restoreService: (id: string) => Promise<void>;
@@ -250,8 +266,11 @@ export const useStore = create<Store>()(
       },
 
       expireSession: () => {
+        const prevUserId =
+          get().currentUser?.authUserId || get().currentUser?.id;
         api.setToken(null);
         api.setRefreshToken(null);
+        clearUserPendingOperations(prevUserId);
         set({
           currentUser: null,
           isAuthenticated: false,
@@ -509,7 +528,7 @@ export const useStore = create<Store>()(
           const results = await Promise.allSettled([
             childrenRequest,
             parentsRequest,
-            isAdmin ? api.specialists.getAll({ limit: 100 }) : emptyList(),
+            emptyList(),
             api.services.getAll(),
             isParent
               ? api.portal.getMyPayments()
@@ -778,14 +797,18 @@ export const useStore = create<Store>()(
         if (!["SUPER_ADMIN", "ADMIN"].includes(get().currentUser?.role || ""))
           throw new Error("Ruxsat yo‘q");
         try {
-          const names = (data.fullName || "").trim().split(" ");
+          const names = (data.fullName || "").trim().split(/\s+/).filter(Boolean);
+          const firstName = names[0] || "";
+          const lastName = names.slice(1).join(" ");
+          const trimmedAddress = data.address?.trim();
+          const trimmedNotes = data.notes?.trim();
           const created = await api.children.create({
-            firstName: names[0] || "Bola",
-            lastName: names.slice(1).join(" ") || "",
+            firstName,
+            ...(lastName ? { lastName } : {}),
             birthDate: data.dateOfBirth || "2020-01-01",
             gender: data.gender,
-            address: data.address,
-            notes: data.notes,
+            ...(trimmedAddress ? { address: trimmedAddress } : {}),
+            ...(trimmedNotes ? { notes: trimmedNotes } : {}),
           });
 
           if (!created?.id || created.id === "undefined")
@@ -869,15 +892,15 @@ export const useStore = create<Store>()(
             });
           }
           const names = data.fullName
-            ? data.fullName.trim().split(" ")
+            ? data.fullName.trim().split(/\s+/).filter(Boolean)
             : undefined;
           await api.children.update(id, {
             firstName: names ? names[0] : undefined,
             lastName: names ? names.slice(1).join(" ") : undefined,
             birthDate: data.dateOfBirth,
             gender: data.gender,
-            address: data.address,
-            notes: data.notes,
+            ...(data.address !== undefined ? { address: data.address.trim() } : {}),
+            ...(data.notes !== undefined ? { notes: data.notes.trim() } : {}),
           });
           set((s) => ({
             children: s.children.map((c) =>
@@ -928,11 +951,14 @@ export const useStore = create<Store>()(
       // ── Parents Actions ──────────────────────────────────
       createParent: async (data, password) => {
         try {
+          const trimmedAddress = data.address?.trim();
+          const trimmedNotes = data.notes?.trim();
           const created = await api.parents.create({
-            fullName: data.fullName,
-            phone: data.phone,
+            fullName: data.fullName.trim(),
+            phone: data.phone.trim(),
             password: password || "Password123!",
-            address: data.address,
+            ...(trimmedAddress ? { address: trimmedAddress } : {}),
+            ...(trimmedNotes ? { notes: trimmedNotes } : {}),
           });
 
           if (!created?.id || created.id === "undefined")
@@ -957,8 +983,10 @@ export const useStore = create<Store>()(
       updateParent: async (id, data) => {
         const prev = get().parents.find((p) => p.id === id);
         try {
-          // If status is being updated
-          if (data.status !== undefined) {
+          const statusChanged =
+            data.status !== undefined && data.status !== prev?.status;
+          // Only update status when it actually changed
+          if (statusChanged) {
             if (data.status === "ACTIVE") {
               if (prev?.status === "ARCHIVED") {
                 try {
@@ -976,16 +1004,18 @@ export const useStore = create<Store>()(
             }
           }
 
-          // Profile update — supports fullName, phone, address (NOT status in body)
+          // Profile update — supports fullName, phone, address, notes (NOT status in body)
           const patchPayload: {
             fullName?: string;
             phone?: string;
             address?: string;
+            notes?: string;
           } = {};
           if (data.fullName !== undefined)
             patchPayload.fullName = data.fullName;
           if (data.phone !== undefined) patchPayload.phone = data.phone;
           if (data.address !== undefined) patchPayload.address = data.address;
+          if (data.notes !== undefined) patchPayload.notes = data.notes;
 
           let updatedParent: Parent | undefined;
           if (Object.keys(patchPayload).length > 0) {
@@ -1000,7 +1030,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "success",
             title:
-              data.status && Object.keys(data).length === 1
+              statusChanged && Object.keys(patchPayload).length === 0
                 ? data.status === "ACTIVE"
                   ? prev?.status === "ARCHIVED"
                     ? "Arxivdan qaytarildi"
@@ -1061,9 +1091,10 @@ export const useStore = create<Store>()(
       // ── Service Actions ──────────────────────────────────
       createService: async (data) => {
         try {
+          const trimmedDesc = data.description?.trim();
           const created = await api.services.create({
-            name: data.name,
-            description: data.description,
+            name: data.name.trim(),
+            ...(trimmedDesc ? { description: trimmedDesc } : {}),
             durationMinutes: data.durationMinutes,
             price: data.price,
           });
@@ -1086,8 +1117,10 @@ export const useStore = create<Store>()(
       updateService: async (id, data) => {
         try {
           await api.services.update(id, {
-            name: data.name,
-            description: data.description,
+            name: data.name?.trim(),
+            ...(data.description !== undefined
+              ? { description: data.description.trim() }
+              : {}),
             durationMinutes: data.durationMinutes,
             price: data.price,
           });
@@ -1205,19 +1238,20 @@ export const useStore = create<Store>()(
           ],
         }));
       },
-      commitReception: async (id, status, note, key) => {
+      commitReception: async (id, status, note, key, expectedVersionOverride) => {
         const actorId = get().currentUser?.id;
         if (!["SUPER_ADMIN", "ADMIN"].includes(get().currentUser?.role || ""))
           throw new Error("Ruxsat yo‘q");
         const appointment = get().appointments.find((a) => a.id === id);
-        if (!appointment || !Number.isInteger(appointment.version))
+        const expectedVersion = expectedVersionOverride ?? appointment?.version;
+        if (expectedVersion === undefined || !Number.isInteger(expectedVersion))
           throw new Error(
             "Qabul versiyasi serverdan tasdiqlanmadi. Qayta yuklang.",
           );
         const result = await api.workflow.commitAttendance(id, {
           status,
           note,
-          expectedVersion: appointment.version!,
+          expectedVersion,
           idempotencyKey: key,
         });
         if (get().currentUser?.id !== actorId)
@@ -1333,13 +1367,34 @@ export const useStore = create<Store>()(
           throw new Error(
             "Oila balansini to‘ldirish serverga hali ulanmagan. To‘lov qabul qilingani tasdiqlanmadi.",
           );
+        const op = data.idempotencyKey
+          ? null
+          : beginPendingOperation({
+              userId: actorId || "anon",
+              scope: "payment-topup-store",
+              operationId: `${data.parentId}:${data.amount}:${data.method}:${data.notes || ""}`,
+              payload: {
+                parentId: data.parentId,
+                amount: data.amount,
+                method: data.method,
+                note: data.notes,
+              },
+            });
+        const idempotencyKey = data.idempotencyKey || op!.idempotencyKey;
         const res: any = await api.workflow.topUp({
           parentId: data.parentId,
           amount: data.amount,
           method: data.method,
           note: data.notes,
-          idempotencyKey: data.idempotencyKey || generateId(),
+          idempotencyKey,
         });
+        if (op) {
+          clearPendingOperation(
+            actorId || "anon",
+            "payment-topup-store",
+            `${data.parentId}:${data.amount}:${data.method}:${data.notes || ""}`,
+          );
+        }
         const body = res?.data || res;
         if (get().currentUser?.id !== actorId)
           throw new Error(

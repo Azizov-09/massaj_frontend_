@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
+import { getCenterDateString } from "@/utils";
 import type { Child } from "@/types";
 export function CreateChildForm({
   onSuccess,
@@ -22,6 +23,7 @@ export function CreateChildForm({
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const todayStr = getCenterDateString();
   return (
     <form
       className="space-y-4"
@@ -31,7 +33,7 @@ export function CreateChildForm({
         if (
           name.trim().length < 2 ||
           !birth ||
-          birth > new Date().toISOString().slice(0, 10) ||
+          birth > todayStr ||
           !parent
         ) {
           setError("Bola ismi, tug‘ilgan sana va ota-onani tekshiring.");
@@ -40,15 +42,16 @@ export function CreateChildForm({
         setBusy(true);
         setError("");
         try {
+          const trimmedAddress = address.trim();
+          const trimmedNotes = notes.trim();
           const child = await create({
             fullName: name.trim(),
             dateOfBirth: birth,
             gender,
             parentId: parent,
-            address,
-            notes,
-            status: "ACTIVE",
-          });
+            ...(trimmedAddress ? { address: trimmedAddress } : {}),
+            ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+          } as Omit<Child, "id" | "createdAt">);
           onSuccess(child);
         } catch (e) {
           setError(e instanceof Error ? e.message : "Bola saqlanmadi");
@@ -70,7 +73,7 @@ export function CreateChildForm({
         label="Tug‘ilgan sana"
         type="date"
         required
-        max={new Date().toISOString().slice(0, 10)}
+        max={todayStr}
         value={birth}
         onChange={(e) => setBirth(e.target.value)}
       />

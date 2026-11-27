@@ -39,12 +39,14 @@ export interface CreateParentDto {
   phone: string;
   password: string;
   address?: string;
+  notes?: string;
 }
 
 export interface UpdateParentDto {
   fullName?: string;
   phone?: string;
   address?: string;
+  notes?: string;
 }
 
 export interface UpdateAdminDto {
@@ -55,7 +57,7 @@ export interface UpdateAdminDto {
 
 export interface CreateChildDto {
   firstName: string;
-  lastName: string;
+  lastName?: string;
   birthDate: string; // YYYY-MM-DD
   gender: 'MALE' | 'FEMALE';
   address?: string;

@@ -1,9 +1,10 @@
 import {
-  pendingOperation,
-  finishOperation,
+  beginPendingOperation,
+  clearPendingOperation,
+  listPendingOperationsForUser,
 } from "@/services/pending-operation";
-import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { addDays, format, startOfWeek } from "date-fns";
 import { useStore } from "@/store";
 import { api, ApiError, formatApiErrorMessage } from "@/services/api";
@@ -11,7 +12,7 @@ import { WORKFLOW_UNAVAILABLE } from "@/services/api/workflow";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
-import { formatCurrency, formatDateTime } from "@/utils";
+import { formatCurrency, formatDateTime, getCenterDateString } from "@/utils";
 import type { Appointment } from "@/types";
 export function AttendancePage() {
   const user = useStore((s) => s.currentUser);
@@ -24,12 +25,15 @@ export function AttendancePage() {
   const save = useStore((s) => s.saveReception);
   const commit = useStore((s) => s.commitReception);
   const refresh = useStore((s) => s.fetchInitialData);
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [searchParams] = useSearchParams();
+  const initialNew = searchParams.get("new") === "1";
+  const initialChild = searchParams.get("childId") || "";
+  const [date, setDate] = useState(getCenterDateString());
   const [mode, setMode] = useState("day");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState(false);
-  const [childId, setChildId] = useState("");
+  const [open, setOpen] = useState(initialNew);
+  const [childId, setChildId] = useState(initialNew ? initialChild : "");
   const [assignmentId, setAssignmentId] = useState("");
   const [newDate, setNewDate] = useState(date);
   const [time, setTime] = useState("");
@@ -39,7 +43,17 @@ export function AttendancePage() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const request = useRef({ signature: "", key: "" });
+  const userId = user?.authUserId || user?.id || "";
+  const [, setPendingRev] = useState(0);
+  const pendingOps = userId
+    ? listPendingOperationsForUser(userId, "reception-commit")
+    : [];
+  const syncPendingOps = () => setPendingRev((v) => v + 1);
+  useEffect(() => {
+    if (initialNew && initialChild) {
+      void loadAssignments(initialChild);
+    }
+  }, [initialNew, initialChild, loadAssignments]);
   const canManage = user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
   const weekStart = format(
     startOfWeek(new Date(date + "T12:00:00"), { weekStartsOn: 1 }),
@@ -65,41 +79,83 @@ export function AttendancePage() {
         a.date.localeCompare(b.date) ||
         (a.startTime || "99:99").localeCompare(b.startTime || "99:99"),
     );
-  const run = async (
-    input: unknown,
-    action: (key: string) => Promise<void>,
+  const runCreate = async (
+    input: Record<string, unknown>,
+    operationId: string,
   ) => {
     if (busy) return;
-    const signature = JSON.stringify(input);
-    if (request.current.signature !== signature)
-      request.current = {
-        signature,
-        key: pendingOperation(
-          "reception:" + (useStore.getState().currentUser?.id || ""),
-          signature,
-        ),
-      };
+    const record = beginPendingOperation({
+      userId,
+      scope: "reception-create",
+      operationId,
+      payload: input,
+    });
     setBusy(true);
     setError("");
     try {
-      await action(request.current.key);
-      finishOperation("reception:" + (user?.id || ""), signature);
-      setSelected(null);
+      await save(record.payload, record.idempotencyKey);
+      clearPendingOperation(userId, "reception-create", operationId);
       setOpen(false);
-      request.current = { signature: "", key: "" };
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (
+        code === "VERSION_CONFLICT" ||
+        code === "ASSIGNMENT_CAPACITY_EXCEEDED" ||
+        code === "IDEMPOTENCY_KEY_CONFLICT"
+      ) {
+        clearPendingOperation(userId, "reception-create", operationId);
+      }
+      setError(formatApiErrorMessage(e) || "Amal tasdiqlanmadi");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runCommit = async (
+    apt: { id: string; version?: number },
+    commitStatus: "PRESENT" | "ABSENT",
+    commitNote: string,
+  ) => {
+    if (busy) return;
+    const record = beginPendingOperation<{
+      id: string;
+      status: "PRESENT" | "ABSENT";
+      note: string;
+    }>({
+      userId,
+      scope: "reception-commit",
+      operationId: apt.id,
+      expectedVersion: apt.version,
+      payload: { id: apt.id, status: commitStatus, note: commitNote },
+    });
+    syncPendingOps();
+    setBusy(true);
+    setError("");
+    try {
+      await commit(
+        apt.id,
+        record.payload.status,
+        record.payload.note,
+        record.idempotencyKey,
+        record.expectedVersion,
+      );
+      clearPendingOperation(userId, "reception-commit", apt.id);
+      syncPendingOps();
+      setSelected(null);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       if (code === "VERSION_CONFLICT") {
-        finishOperation("reception:" + (user?.id || ""), signature);
-        request.current = { signature: "", key: "" };
+        clearPendingOperation(userId, "reception-commit", apt.id);
+        syncPendingOps();
         void refresh();
       } else if (
         code === "ASSIGNMENT_CAPACITY_EXCEEDED" ||
         code === "LEGACY_CHARGE_EXISTS" ||
+        code === "BILLING_STATE_MISSING" ||
+        code === "BILLING_STATE_INCONSISTENT" ||
         code === "IDEMPOTENCY_KEY_CONFLICT"
       ) {
-        finishOperation("reception:" + (user?.id || ""), signature);
-        request.current = { signature: "", key: "" };
+        clearPendingOperation(userId, "reception-commit", apt.id);
+        syncPendingOps();
       }
       setError(formatApiErrorMessage(e) || "Amal tasdiqlanmadi");
     } finally {
@@ -183,6 +239,50 @@ export function AttendancePage() {
           Yangilash
         </Button>
       </div>
+      {pendingOps.length > 0 && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2 text-sm text-amber-950">
+          <p className="font-semibold">Tugallanmagan davomat amallari ({pendingOps.length})</p>
+          {pendingOps.map((op) => {
+            const p = op.payload as { id?: string; status?: "PRESENT" | "ABSENT"; note?: string };
+            const apt = appointments.find((a) => a.id === op.operationId);
+            const childName =
+              children.find((c) => c.id === apt?.childId)?.fullName || apt?.childName || "Bola";
+            return (
+              <div key={op.idempotencyKey} className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/70">
+                <span>
+                  {childName}: {p.status === "PRESENT" ? "Keldi" : "Kelmadi"} (versiya {op.expectedVersion ?? "—"})
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={busy || !api.workflow.enabled}
+                    onClick={() =>
+                      void runCommit(
+                        { id: op.operationId, version: op.expectedVersion },
+                        p.status || "PRESENT",
+                        p.note || "",
+                      )
+                    }
+                  >
+                    Qayta yuborish
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      clearPendingOperation(userId, "reception-commit", op.operationId);
+                      syncPendingOps();
+                    }}
+                  >
+                    Bekor qilish
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {error && !open && !selected && (
         <p role="alert" className="text-danger-main">
           {error}
@@ -314,7 +414,10 @@ export function AttendancePage() {
               setError("Bola, biriktirilgan xizmat va sanani tanlang.");
               return;
             }
-            void run(data, (key) => save(data, key));
+            void runCreate(
+              data,
+              `create:${childId}:${assignmentId}:${newDate}:${time || "any"}`,
+            );
           }}
         >
           <label className="block text-sm font-semibold">
@@ -407,11 +510,7 @@ export function AttendancePage() {
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (selected)
-              void run(
-                { id: selected.id, version: selected.version, status, note },
-                (key) => commit(selected.id, status, note, key),
-              );
+            if (selected) void runCommit(selected, status, note);
           }}
         >
           <p>

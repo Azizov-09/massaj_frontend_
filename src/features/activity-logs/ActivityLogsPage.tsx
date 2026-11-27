@@ -95,45 +95,61 @@ export function ActivityLogsPage() {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-charcoal-400 pointer-events-none" />
               <input
                 type="text"
+                aria-label="Audit yozuvlarini qidirish"
                 placeholder="Foydalanuvchi yoki tavsif..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full h-9 pl-9 pr-3 text-xs border border-warm-300 rounded-[10px] bg-white outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100/80 shadow-2xs placeholder:text-charcoal-400 transition-colors"
+                className="w-full h-11 pl-9 pr-3 text-xs border border-warm-300 rounded-[10px] bg-white outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100/80 shadow-2xs placeholder:text-charcoal-400 transition-colors"
               />
             </div>
 
             {/* Filters on mobile: 2-column grid; on desktop: inline */}
             <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto">
-              <div className="w-full sm:w-44">
+              <div className="w-full sm:w-52">
                 <Select
+                  aria-label="Harakat turi bo'yicha saralash"
                   value={actionFilter}
                   onChange={e => setActionFilter(e.target.value)}
                   size="sm"
-                  triggerClassName="h-9 rounded-[10px] text-xs shadow-2xs border-warm-300 w-full"
+                  triggerClassName="min-h-11 rounded-[10px] text-xs shadow-2xs border-warm-300 w-full"
                 >
                   <option value="">Barcha harakatlar</option>
-                  <option value="CREATE">Yaratish</option>
-                  <option value="UPDATE">Tahrirlash</option>
-                  <option value="COMPLETE">Yakunlash</option>
-                  <option value="CANCEL">Bekor qilish</option>
-                  <option value="PAYMENT">To‘lov</option>
-                  <option value="LOGIN">Kirish</option>
+                  <option value="PARENT_CREATED">Ota-ona yaratildi</option>
+                  <option value="PARENT_UPDATED">Ota-ona yangilandi</option>
+                  <option value="PARENT_PHONE_UPDATED">Ota-ona telefoni o‘zgardi</option>
+                  <option value="CHILD_CREATED">Bola yaratildi</option>
+                  <option value="CHILD_UPDATED">Bola yangilandi</option>
+                  <option value="SERVICE_CREATED">Xizmat yaratildi</option>
+                  <option value="SERVICE_UPDATED">Xizmat yangilandi</option>
+                  <option value="SERVICE_ASSIGNMENT_CREATED">Xizmat biriktirildi</option>
+                  <option value="WALLET_TOP_UP">Hamyon to‘ldirildi</option>
+                  <option value="PAYMENT_RECORDED">To‘lov qayd etildi</option>
+                  <option value="PAYMENT_REFUNDED">To‘lov qaytarildi</option>
+                  <option value="SELF_PHONE_UPDATED">Profil telefoni o‘zgardi</option>
+                  <option value="PASSWORD_CHANGED">Parol o‘zgartirildi</option>
+                  <option value="CLEANUP">Tizim tozalash</option>
                 </Select>
               </div>
 
               <div className="w-full sm:w-44">
                 <Select
+                  aria-label="Ob'ekt turi bo'yicha saralash"
                   value={entityFilter}
                   onChange={e => setEntityFilter(e.target.value)}
                   size="sm"
-                  triggerClassName="h-9 rounded-[10px] text-xs shadow-2xs border-warm-300 w-full"
+                  triggerClassName="min-h-11 rounded-[10px] text-xs shadow-2xs border-warm-300 w-full"
                 >
                   <option value="">Barcha ob’ektlar</option>
-                  <option value="appointment">Uchrashuv</option>
-                  <option value="session">Seans</option>
-                  <option value="child">Bola</option>
-                  <option value="parent">Ota-ona</option>
-                  <option value="specialist">Mutaxassis</option>
+                  <option value="Appointment">Qabul</option>
+                  <option value="Child">Bola</option>
+                  <option value="Parent">Ota-ona</option>
+                  <option value="Service">Xizmat</option>
+                  <option value="ServiceAssignment">Biriktirilgan xizmat</option>
+                  <option value="Payment">To‘lov</option>
+                  <option value="Transaction">Pul harakati</option>
+                  <option value="User">Foydalanuvchi</option>
+                  <option value="UserSession">Sessiya</option>
+                  <option value="CenterSettings">Markaz sozlamalari</option>
                 </Select>
               </div>
             </div>

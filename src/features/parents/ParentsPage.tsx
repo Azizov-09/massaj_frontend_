@@ -9,7 +9,7 @@ import { useStore } from '@/store';
 import { calculateParentBalance } from '@/services/finance.service';
 import { formatCurrency, formatCurrencyCompact, formatDate, getEntityStatusColor, getEntityStatusLabel, cn, handlePhoneAction } from '@/utils';
 import { DataTable, Column, getAvatarGradient } from '@/components/tables/DataTable';
-import { Card, Avatar, Badge, Select, Input } from '@/components/ui/primitives';
+import { Card, Avatar, Badge, Select, Input, Textarea } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/KpiCard';
 import { Modal } from '@/components/ui/Modal';
@@ -38,11 +38,13 @@ export function ParentsPage() {
     fullName: string;
     phone: string;
     address: string;
+    notes: string;
     status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
   }>({
     fullName: '',
     phone: '',
     address: '',
+    notes: '',
     status: 'ACTIVE',
   });
   const [editErrors, setEditErrors] = useState<{ fullName?: string; phone?: string }>({});
@@ -58,6 +60,7 @@ export function ParentsPage() {
       fullName: parent.fullName || '',
       phone: parent.phone || '',
       address: parent.address || '',
+      notes: parent.notes || '',
       status: parent.status || 'ACTIVE',
     });
     setEditErrors({});
@@ -65,7 +68,7 @@ export function ParentsPage() {
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingParent) return;
+    if (!editingParent || isEditSubmitting) return;
     setEditSubmitError(null);
 
     const errors: { fullName?: string; phone?: string } = {};
@@ -81,12 +84,16 @@ export function ParentsPage() {
 
     setIsEditSubmitting(true);
     try {
-      await updateParent(editingParent.id, {
+      const nextPayload: Partial<Parent> = {
         fullName: editForm.fullName.trim(),
         phone: editForm.phone.trim(),
-        address: editForm.address.trim() || undefined,
-        status: editForm.status,
-      });
+        address: editForm.address.trim(),
+        notes: editForm.notes.trim(),
+      };
+      if (editForm.status !== editingParent.status) {
+        nextPayload.status = editForm.status;
+      }
+      await updateParent(editingParent.id, nextPayload);
       setEditingParent(null);
       setEditErrors({});
       setEditSubmitError(null);
@@ -113,7 +120,7 @@ export function ParentsPage() {
   };
 
   const confirmDeleteParent = async () => {
-    if (!deletingParent) return;
+    if (!deletingParent || isDeletingLoading) return;
     setIsDeletingLoading(true);
     try {
       await deleteParent(deletingParent.id);
@@ -239,7 +246,9 @@ export function ParentsPage() {
       key: 'childrenIds',
       header: 'Farzandlari',
       cell: (row) => {
-        const childList = children.filter(c => row.childrenIds.includes(c.id));
+        const childList = row.childrenIds?.length
+          ? children.filter(c => row.childrenIds.includes(c.id))
+          : children.filter(c => c.parentId === row.id);
         if (childList.length === 0) {
           return (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-warm-100 text-charcoal-500">
@@ -563,7 +572,10 @@ export function ParentsPage() {
           onRowClick={(parent) => setSelectedParent(parent)}
           tableClassName="min-w-[850px]"
           mobileCardConfig={(row, index) => {
-            const childCount = row.childrenIds?.length || 0;
+            const linkedChildren = row.childrenIds?.length
+              ? children.filter(c => row.childrenIds.includes(c.id))
+              : children.filter(c => c.parentId === row.id);
+            const childCount = linkedChildren.length || row.childrenIds?.length || row.childrenCount || 0;
             const bal = parentBalancesMap.get(row.id) ?? { balance: 0, debt: 0 };
             const initials = row.fullName
               ? row.fullName.split(' ').map(n => n[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()
@@ -732,6 +744,9 @@ export function ParentsPage() {
                     </span>
                   )}
                 </div>
+                {selectedParent.notes && (
+                  <p className="mt-1.5 text-xs text-charcoal-600 italic">{selectedParent.notes}</p>
+                )}
               </div>
             </div>
 
@@ -762,7 +777,9 @@ export function ParentsPage() {
                 Farzandlari ro'yxati
               </h4>
               {(() => {
-                const childList = children.filter(c => selectedParent.childrenIds.includes(c.id));
+                const childList = selectedParent.childrenIds?.length
+                  ? children.filter(c => selectedParent.childrenIds.includes(c.id))
+                  : children.filter(c => c.parentId === selectedParent.id);
                 if (childList.length === 0) {
                   return (
                     <p className="text-xs text-charcoal-400 italic py-2">
@@ -890,6 +907,14 @@ export function ParentsPage() {
               placeholder="Toshkent sh., Yunusobod tumani..."
               value={editForm.address}
               onChange={e => setEditForm({ ...editForm, address: e.target.value })}
+            />
+
+            <Textarea
+              label="Izoh"
+              placeholder="Qo‘shimcha ma’lumot..."
+              rows={2}
+              value={editForm.notes}
+              onChange={e => setEditForm({ ...editForm, notes: e.target.value })}
             />
 
             <Select
