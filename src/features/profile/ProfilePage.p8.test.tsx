@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/services/api";
 import { useStore } from "@/store";
@@ -41,7 +42,11 @@ describe("ProfilePage (PATCH /auth/me & currentPassword phone protection)", () =
       specialistLinkCode: "OWNER_SPECIALIST_LINK_REQUIRED",
     });
 
-    render(<ProfilePage />);
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
 
     expect(
       screen.getByText(/OWNER_SPECIALIST_LINK_REQUIRED/),
@@ -57,9 +62,11 @@ describe("ProfilePage (PATCH /auth/me & currentPassword phone protection)", () =
         fullName: "Yangilangan Ism",
       }),
     );
+    expect(useStore.getState().isAuthenticated).toBe(true);
   });
 
-  it("requires currentPassword when phone number changes before calling PATCH /auth/me", async () => {
+  it("requires currentPassword when phone changes, closes session and triggers logout so user re-logs in cleanly", async () => {
+    const logoutSpy = vi.spyOn(api.auth, "logout").mockResolvedValue(undefined);
     const updateMeSpy = vi.spyOn(api.auth, "updateMe").mockResolvedValue({
       id: "auth-owner-1",
       authUserId: "auth-owner-1",
@@ -69,11 +76,19 @@ describe("ProfilePage (PATCH /auth/me & currentPassword phone protection)", () =
       status: "ACTIVE",
     });
 
-    render(<ProfilePage />);
+    render(
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>,
+    );
 
     fireEvent.change(screen.getByLabelText("Telefon raqam"), {
       target: { value: "+998909876543" },
     });
+
+    expect(
+      screen.getByText(/barcha faol sessiyalar yopiladi/i),
+    ).toBeInTheDocument();
 
     const passwordInput = screen.getByLabelText(
       /Telefonni tasdiqlash uchun joriy parol/i,
@@ -96,5 +111,9 @@ describe("ProfilePage (PATCH /auth/me & currentPassword phone protection)", () =
         currentPassword: "CurrentPass!123",
       }),
     );
+    await waitFor(() => {
+      expect(logoutSpy).toHaveBeenCalledTimes(1);
+      expect(useStore.getState().isAuthenticated).toBe(false);
+    });
   });
 });

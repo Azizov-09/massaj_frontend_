@@ -326,6 +326,88 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
     expect(formatApiErrorMessage(caughtError)).toContain("req-409-xyz");
   });
 
+  it("keeps accessToken in memory only, uses cookie-only refresh, and translates all 6 critical financial codes", async () => {
+    window.localStorage.setItem("access_token", "legacy-leak");
+    window.localStorage.setItem("refresh_token", "legacy-refresh-leak");
+    api.setToken(null);
+    expect(window.localStorage.getItem("access_token")).toBeNull();
+    expect(window.localStorage.getItem("refresh_token")).toBeNull();
+
+    const loginFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({
+        accessToken: "mem-only-access",
+        refreshToken: "should-never-touch-js-storage",
+        user: {
+          id: "u1",
+          authUserId: "u1",
+          phone: "+998901112233",
+          fullName: "Owner",
+          role: "SUPER_ADMIN",
+          status: "ACTIVE",
+        },
+      }),
+    });
+    globalThis.fetch = loginFetch as unknown as typeof fetch;
+    await api.auth.login({ phone: "+998901112233", password: "Password123!" });
+    expect(api.getToken()).toBe("mem-only-access");
+    expect(window.localStorage.getItem("access_token")).toBeNull();
+    expect(window.localStorage.getItem("refresh_token")).toBeNull();
+    expect(api.getRefreshToken()).toBeNull();
+
+    const refreshFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ accessToken: "rotated-mem-access" }),
+    });
+    globalThis.fetch = refreshFetch as unknown as typeof fetch;
+    const restored = await api.refreshAccessToken();
+    expect(restored).toBe("rotated-mem-access");
+    expect(refreshFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/auth/refresh"),
+      expect.objectContaining({
+        credentials: "include",
+        body: JSON.stringify({}),
+      }),
+    );
+
+    const logoutFetch = vi.fn().mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => ({}) });
+    globalThis.fetch = logoutFetch as unknown as typeof fetch;
+    api.setToken(null);
+    await api.auth.logout();
+    expect(logoutFetch).toHaveBeenCalledTimes(1);
+    expect(logoutFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/auth/logout"),
+      expect.objectContaining({ credentials: "include", body: JSON.stringify({}) }),
+    );
+
+    api.setToken(TEST_VALID_JWT);
+    const codes = [
+      ["VERSION_CONFLICT", /yangilangan/i],
+      ["LEGACY_CHARGE_EXISTS", /xizmat haqi yozuvi/i],
+      ["BILLING_STATE_MISSING", /hisob-kitob holati topilmadi/i],
+      ["BILLING_STATE_INCONSISTENT", /nomuvofiqlik/i],
+      ["ASSIGNMENT_CAPACITY_EXCEEDED", /band qilingan/i],
+      ["IDEMPOTENCY_KEY_CONFLICT", /amal kaliti/i],
+    ] as const;
+
+    for (const [code, expectedUzPattern] of codes) {
+      globalThis.fetch = vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        headers: new Headers({ "x-request-id": `req-${code}` }),
+        json: async () => ({ code, message: `English raw message for ${code}` }),
+      }) as unknown as typeof fetch;
+      await expect(api.post("/appointments/apt-1/attendance", {})).rejects.toMatchObject({
+        code,
+        message: expect.stringMatching(expectedUzPattern),
+      });
+    }
+  });
+
   it("keeps authUserId separate from parentId on login in store", async () => {
     vi.spyOn(api.auth, "login").mockResolvedValue({
       accessToken: "jwt-access",

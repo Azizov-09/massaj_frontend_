@@ -15,21 +15,24 @@ beforeEach(() =>
     accountsError: null,
   }),
 );
-it("shows the owner workspace and direct reception and cash links", () => {
+it("shows the simplified owner workspace and direct quick action links", () => {
   render(
     <MemoryRouter>
       <SuperAdminDashboard />
     </MemoryRouter>,
   );
   expect(
-    screen.getByRole("heading", { level: 1, name: "Dashboard" }),
+    screen.getByRole("heading", { level: 1, name: "Bosh sahifa" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: "Qabul va davomat" }),
-  ).toHaveAttribute("href", "/dashboard/super-admin/attendance");
+    screen.getByRole("link", { name: "+ Mijoz qo‘shish" }),
+  ).toHaveAttribute("href", "/dashboard/super-admin/clients?new=1");
   expect(
-    screen.getByRole("link", { name: "Balans to‘ldirish" }),
-  ).toHaveAttribute("href", "/dashboard/super-admin/cash");
+    screen.getByRole("link", { name: "+ Qabul yaratish" }),
+  ).toHaveAttribute("href", "/dashboard/super-admin/attendance?new=1");
+  expect(
+    screen.getByRole("link", { name: "+ To‘lov qayd qilish" }),
+  ).toHaveAttribute("href", "/dashboard/super-admin/cash?tab=payments");
   expect(screen.queryByText(/mutaxassis faol/)).not.toBeInTheDocument();
 });
 it("does not fabricate a debt total when family accounts are unavailable", () => {
