@@ -1,4 +1,4 @@
-﻿import { render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { beforeEach, it, expect } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { useStore } from "@/store";

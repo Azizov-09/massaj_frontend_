@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
