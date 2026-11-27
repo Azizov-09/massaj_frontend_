@@ -1,9 +1,9 @@
-﻿import { useEffect, useMemo, useState } from "react";
-import { format, subDays } from "date-fns";
+import { useEffect, useMemo, useState } from "react";
+import { subDays } from "date-fns";
 import { useStore } from "@/store";
 import { api } from "@/services/api";
 import { Button } from "@/components/ui/Button";
-import { formatCurrency } from "@/utils";
+import { formatCurrency, getCenterDateString } from "@/utils";
 import {
   AreaChart,
   Area,
@@ -14,13 +14,24 @@ import {
   YAxis,
 } from "recharts";
 
+type PeriodOption = "today" | "last7Days" | "thisMonth" | "thisYear";
+const PERIOD_CONFIG: Record<
+  PeriodOption,
+  { label: string; chartDays: number }
+> = {
+  today: { label: "Bugun", chartDays: 1 },
+  last7Days: { label: "7 kun", chartDays: 7 },
+  thisMonth: { label: "Shu oy", chartDays: 30 },
+  thisYear: { label: "Shu yil", chartDays: 90 },
+};
+
 export function AnalyticsPage() {
   const user = useStore((s) => s.currentUser);
   const transactions = useStore((s) => s.transactions);
   const accounts = useStore((s) => s.parentAccounts);
   const parents = useStore((s) => s.parents);
   const accountsError = useStore((s) => s.accountsError);
-  const [days, setDays] = useState(30);
+  const [period, setPeriod] = useState<PeriodOption>("thisMonth");
   const [serverRevenue, setServerRevenue] = useState<{
     cashReceipts: number;
     netPerformedServiceFees: number;
@@ -33,7 +44,6 @@ export function AnalyticsPage() {
     let alive = true;
     const isAdmin = user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
     if (!isAdmin || !api.getToken()) return;
-    const period = days === 7 ? "last7Days" : days === 30 ? "thisMonth" : "thisYear";
     Promise.all([
       api.analytics.getRevenue({ period }),
       api.analytics.getDebt({ period }),
@@ -49,16 +59,18 @@ export function AnalyticsPage() {
     return () => {
       alive = false;
     };
-  }, [days, user?.role]);
+  }, [period, user?.role]);
 
+  const chartDays = PERIOD_CONFIG[period].chartDays;
   const data = useMemo(
     () =>
-      Array.from({ length: days }, (_, index) => {
-        const date = format(
-          subDays(new Date(), days - 1 - index),
-          "yyyy-MM-dd",
+      Array.from({ length: chartDays }, (_, index) => {
+        const date = getCenterDateString(
+          subDays(new Date(), chartDays - 1 - index),
         );
-        const rows = transactions.filter((t) => t.date.slice(0, 10) === date);
+        const rows = transactions.filter(
+          (t) => getCenterDateString(t.date) === date,
+        );
         return {
           date,
           Tushum: rows
@@ -72,7 +84,7 @@ export function AnalyticsPage() {
             ),
         };
       }),
-    [transactions, days],
+    [transactions, chartDays],
   );
   const complete = !accountsError && parents.every((p) => accounts[p.id]);
   const cashReceiptsValue =
@@ -93,13 +105,13 @@ export function AnalyticsPage() {
     <div className="p-4 lg:p-6 max-w-6xl mx-auto space-y-5">
       <h1 className="text-2xl font-bold">Moliyaviy tahlil</h1>
       <div className="flex flex-wrap gap-2">
-        {[7, 30, 90].map((value) => (
+        {(Object.keys(PERIOD_CONFIG) as PeriodOption[]).map((value) => (
           <Button
             key={value}
-            variant={days === value ? "primary" : "secondary"}
-            onClick={() => setDays(value)}
+            variant={period === value ? "primary" : "secondary"}
+            onClick={() => setPeriod(value)}
           >
-            {value} kun
+            {PERIOD_CONFIG[value].label}
           </Button>
         ))}
       </div>

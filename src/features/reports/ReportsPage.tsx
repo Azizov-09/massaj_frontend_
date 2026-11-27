@@ -111,9 +111,8 @@ export function ReportsPage() {
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [specialistFilter, setSpecialistFilter] = useState("");
 
-  // 1. Raw filtered dataset based on date and specialist
+  // 1. Raw filtered dataset based on date and type
   const rawReportData = useMemo(() => {
     switch (reportType) {
       case "FINANCE":
@@ -147,8 +146,6 @@ export function ReportsPage() {
             const aDate = (a.date || "").split("T")[0];
             if (dateFrom && aDate && aDate < dateFrom) return false;
             if (dateTo && aDate && aDate > dateTo) return false;
-            if (specialistFilter && a.specialistId !== specialistFilter)
-              return false;
             return true;
           })
           .map((a) => {
@@ -158,7 +155,7 @@ export function ReportsPage() {
               id: a.id,
               sana: formatDate(a.date),
               bola: child?.fullName ?? "—",
-              mutaxassis: spec?.fullName ?? "—",
+              mutaxassis: spec?.fullName ?? "Markaz egasi",
               holat: a.status || "ATTENDED",
               izoh: a.note || "—",
             };
@@ -170,8 +167,6 @@ export function ReportsPage() {
             const sDate = (s.startTime || "").split("T")[0];
             if (dateFrom && sDate && sDate < dateFrom) return false;
             if (dateTo && sDate && sDate > dateTo) return false;
-            if (specialistFilter && s.specialistId !== specialistFilter)
-              return false;
             return true;
           })
           .map((s) => {
@@ -182,7 +177,7 @@ export function ReportsPage() {
               id: s.id,
               boshlangan: formatDateTime(s.startTime),
               bola: child?.fullName ?? "—",
-              mutaxassis: spec?.fullName ?? "—",
+              mutaxassis: spec?.fullName ?? "Markaz egasi",
               xizmat: svc?.name ?? "—",
               holat: s.status || "COMPLETED",
               kuzatuv: s.note || "—",
@@ -211,7 +206,6 @@ export function ReportsPage() {
     reportType,
     dateFrom,
     dateTo,
-    specialistFilter,
     transactions,
     attendance,
     sessions,
@@ -235,15 +229,12 @@ export function ReportsPage() {
     });
   }, [rawReportData, search]);
 
-  const hasActiveFilters = Boolean(
-    search || dateFrom || dateTo || specialistFilter,
-  );
+  const hasActiveFilters = Boolean(search || dateFrom || dateTo);
 
   const resetFilters = () => {
     setSearch("");
     setDateFrom("");
     setDateTo("");
-    setSpecialistFilter("");
   };
 
   // 3. Export CSV handler with clean headers & UTF-8 BOM
@@ -1009,26 +1000,6 @@ export function ReportsPage() {
                     aria-label="Tugash sanasi"
                   />
                 </div>
-              </div>
-            )}
-
-            {/* Specialist filter for sessions and attendance */}
-            {(reportType === "SESSIONS" || reportType === "ATTENDANCE") && (
-              <div className="w-full sm:w-52">
-                <Select
-                  size="sm"
-                  triggerClassName="h-9 rounded-[10px] text-xs shadow-2xs border-warm-300 w-full font-medium"
-                  value={specialistFilter}
-                  onChange={(e) => setSpecialistFilter(e.target.value)}
-                  options={[
-                    { value: "", label: "Barcha mutaxassislar" },
-                    ...specialists.map((s) => ({
-                      value: s.id,
-                      label: s.fullName,
-                    })),
-                  ]}
-                  aria-label="Mutaxassis bo'yicha filter"
-                />
               </div>
             )}
 

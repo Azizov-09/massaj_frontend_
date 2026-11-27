@@ -42,14 +42,21 @@ export function Modal({
   scrollable = true,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialogRef.current?.focus();
-    return () => { document.body.style.overflow = prev; };
+    return () => {
+      document.body.style.overflow = prev;
+      const toRestore = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (toRestore && toRestore.isConnected) toRestore.focus();
+    };
   }, [isOpen]);
 
   useEffect(() => {

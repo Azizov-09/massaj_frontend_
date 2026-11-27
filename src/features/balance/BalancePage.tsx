@@ -1,4 +1,4 @@
-﻿import { useStore } from "@/store";
+import { useStore } from "@/store";
 import { formatCurrency } from "@/utils";
 export function BalancePage() {
   const user = useStore((s) => s.currentUser);

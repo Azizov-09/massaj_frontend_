@@ -4,7 +4,7 @@
 import { useMemo } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { LayoutDashboard, Users, Baby, ClipboardList, Wallet, FileText, Bell, Settings, ChevronLeft, ChevronRight, LogOut, User, Heart, TrendingDown, TrendingUp, X } from "lucide-react";
+import { LayoutDashboard, Users, Baby, ClipboardList, Wallet, FileText, Bell, Settings, ChevronLeft, ChevronRight, LogOut, User, Heart, TrendingUp, X } from "lucide-react";
 import { cn, getRoleLabel } from "@/utils";
 import { useAuth, useSidebar, useStore } from "@/store";
 import { Avatar } from "@/components/ui/primitives";
@@ -28,19 +28,14 @@ function getSuperAdminNav(): NavGroup[] {
       label: "Ish joyi",
       items: [
         {
-          label: "Dashboard",
+          label: "Bosh sahifa",
           path: base,
           icon: <LayoutDashboard className="w-4 h-4" />,
         },
         {
-          label: "Ota-onalar",
-          path: base + "/parents",
+          label: "Mijozlar",
+          path: base + "/clients",
           icon: <Users className="w-4 h-4" />,
-        },
-        {
-          label: "Bolalar",
-          path: base + "/children",
-          icon: <Baby className="w-4 h-4" />,
         },
         {
           label: "Qabul va davomat",
@@ -56,11 +51,6 @@ function getSuperAdminNav(): NavGroup[] {
           label: "Kassa",
           path: base + "/cash",
           icon: <Wallet className="w-4 h-4" />,
-        },
-        {
-          label: "Qarzdorlar",
-          path: base + "/debtors",
-          icon: <TrendingDown className="w-4 h-4" />,
         },
         {
           label: "Hisobotlar",
@@ -82,17 +72,12 @@ function getParentNav(unreadCount: number): NavGroup[] {
       label: "Umumiy",
       items: [
         {
-          label: "Dashboard",
+          label: "Bosh sahifa",
           path: "/dashboard/parent",
           icon: <LayoutDashboard className="w-4 h-4" />,
         },
-      ],
-    },
-    {
-      label: "Bolalarim",
-      items: [
         {
-          label: "Bolalarim",
+          label: "Farzandlarim",
           path: "/dashboard/parent/children",
           icon: <Baby className="w-4 h-4" />,
         },
@@ -107,29 +92,14 @@ function getParentNav(unreadCount: number): NavGroup[] {
       label: "Moliya",
       items: [
         {
-          label: "To'lovlar",
-          path: "/dashboard/parent/payments",
-          icon: <Wallet className="w-4 h-4" />,
-        },
-        {
-          label: "Pul harakatlari",
-          path: "/dashboard/parent/transactions",
-          icon: <Wallet className="w-4 h-4" />,
-        },
-        {
-          label: "Balans",
+          label: "Hamyon va to'lovlar",
           path: "/dashboard/parent/balance",
-          icon: <TrendingUp className="w-4 h-4" />,
-        },
-        {
-          label: "Qarz",
-          path: "/dashboard/parent/debt",
-          icon: <TrendingDown className="w-4 h-4" />,
+          icon: <Wallet className="w-4 h-4" />,
         },
       ],
     },
     {
-      label: "Tizim",
+      label: "Hisob",
       items: [
         {
           label: "Bildirishnomalar",
@@ -157,13 +127,18 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const { collapsed, toggle } = useSidebar();
   const navigate = useNavigate();
   const notifications = useStore((s) => s.notifications);
-  const unreadCount = notifications.filter(
-    (n) =>
-      (n.userId === currentUser?.id ||
-        currentUser?.role === "SUPER_ADMIN" ||
-        currentUser?.role === "ADMIN") &&
-      !n.isRead,
-  ).length;
+  const notificationsUnreadCount = useStore((s) => s.notificationsUnreadCount);
+  const authUserId = currentUser?.authUserId || currentUser?.id;
+  const unreadCount =
+    typeof notificationsUnreadCount === "number"
+      ? notificationsUnreadCount
+      : notifications.filter(
+          (n) =>
+            (n.userId === authUserId ||
+              currentUser?.role === "SUPER_ADMIN" ||
+              currentUser?.role === "ADMIN") &&
+            !n.isRead,
+        ).length;
 
   const navGroups = useMemo(() => {
     if (!currentUser) return [];

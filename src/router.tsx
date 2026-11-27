@@ -97,16 +97,21 @@ const ParentsPage = lazyWithRetry(() =>
     default: m.ParentsPage,
   })),
 );
+const ClientsWorkspacePage = lazyWithRetry(() =>
+  import("@/features/parents/ClientsWorkspacePage").then((m) => ({
+    default: m.ClientsWorkspacePage,
+  })),
+);
+const ParentFinancePage = lazyWithRetry(() =>
+  import("@/features/balance/ParentFinancePage").then((m) => ({
+    default: m.ParentFinancePage,
+  })),
+);
 
 // Finance
 const PaymentsPage = lazyWithRetry(() =>
   import("@/features/payments/PaymentsPage").then((m) => ({
     default: m.PaymentsPage,
-  })),
-);
-const BalancePage = lazyWithRetry(() =>
-  import("@/features/balance/BalancePage").then((m) => ({
-    default: m.BalancePage,
   })),
 );
 const DebtorsPage = lazyWithRetry(() =>
@@ -177,6 +182,7 @@ const superAdminRoutes = {
       path: "specialists",
       element: <LegacyRoute to="/dashboard/super-admin/settings?tab=profile" />,
     },
+    { path: "clients", element: withSuspense(ClientsWorkspacePage) },
     { path: "parents", element: withSuspense(ParentsPage) },
     { path: "children", element: withSuspense(ChildrenPage) },
     {
@@ -257,7 +263,7 @@ const parentRoutes = {
     { path: "progress", element: withSuspense(ProgressPage) },
     { path: "payments", element: withSuspense(PaymentsPage) },
     { path: "transactions", element: withSuspense(ParentTransactionsPage) },
-    { path: "balance", element: withSuspense(BalancePage) },
+    { path: "balance", element: withSuspense(ParentFinancePage) },
     { path: "debt", element: withSuspense(DebtorsPage) },
     { path: "notifications", element: withSuspense(NotificationsPage) },
     { path: "profile", element: withSuspense(ProfilePage) },

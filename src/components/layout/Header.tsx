@@ -36,13 +36,14 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
   const searchRef = useRef<HTMLDivElement>(null);
 
   const notifications = useStore((s) => s.notifications);
+  const notificationsUnreadCount = useStore((s) => s.notificationsUnreadCount);
   const markRead = useStore((s) => s.markNotificationRead);
   const markAll = useStore((s) => s.markAllNotificationsRead);
   const children = useStore((s) => s.children);
   const parents = useStore((s) => s.parents);
 
   const authUserId = currentUser?.authUserId || currentUser?.id;
-  const userNotifs = notifications
+  const allUserNotifs = notifications
     .filter(
       (n) =>
         n.userId === authUserId ||
@@ -52,10 +53,13 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
     .sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    )
-    .slice(0, 8);
+    );
+  const userNotifs = allUserNotifs.slice(0, 8);
 
-  const unreadCount = userNotifs.filter((n) => !n.isRead).length;
+  const unreadCount =
+    typeof notificationsUnreadCount === "number"
+      ? notificationsUnreadCount
+      : allUserNotifs.filter((n) => !n.isRead).length;
 
   // Close dropdowns on outside click or Escape key
   useEffect(() => {
@@ -133,7 +137,7 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
       {/* Mobile menu button */}
       <button
         onClick={onMobileMenuOpen}
-        className="lg:hidden w-9 h-9 flex items-center justify-center rounded-[10px] text-charcoal-700 hover:bg-warm-100 active:bg-warm-200 transition-colors cursor-pointer shrink-0"
+        className="lg:hidden w-11 h-11 flex items-center justify-center rounded-[10px] text-charcoal-700 hover:bg-warm-100 active:bg-warm-200 transition-colors cursor-pointer shrink-0"
         aria-label="Menyu"
       >
         <Menu className="w-5 h-5" />
@@ -181,8 +185,9 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
         {/* Search */}
         <div className="relative" ref={searchRef}>
           <button
+            type="button"
             onClick={() => setSearchOpen((v) => !v)}
-            className="w-9 h-9 flex items-center justify-center rounded-[9px] text-charcoal-500 hover:text-charcoal-800 hover:bg-warm-100 active:bg-warm-200 transition-colors cursor-pointer"
+            className="w-11 h-11 flex items-center justify-center rounded-[9px] text-charcoal-500 hover:text-charcoal-800 hover:bg-warm-100 active:bg-warm-200 transition-colors cursor-pointer"
             aria-label="Qidirish"
           >
             <Search className="w-4.5 h-4.5" />
@@ -232,16 +237,10 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
                             navigate(
                               `${basePath}/parents?search=${encodeURIComponent(r.label)}`,
                             );
-                          else if (r.type === "specialist")
-                            navigate(`${basePath}/specialists`);
                         }}
                       >
                         <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-[6px] bg-brand-100 text-brand-700 uppercase">
-                          {r.type === "child"
-                            ? "Bola"
-                            : r.type === "parent"
-                              ? "Ota-ona"
-                              : "Mutaxassis"}
+                          {r.type === "child" ? "Bola" : "Ota-ona"}
                         </span>
                         <span className="text-sm text-charcoal-800">
                           {r.label}
@@ -266,8 +265,9 @@ export function Header({ onMobileMenuOpen, title, breadcrumbs }: HeaderProps) {
         {/* Notifications */}
         <div className="relative" ref={notifRef}>
           <button
+            type="button"
             onClick={() => setNotifOpen((v) => !v)}
-            className="relative p-2 rounded-[8px] text-charcoal-500 hover:text-charcoal-800 hover:bg-warm-100 transition-colors"
+            className="relative w-11 h-11 flex items-center justify-center rounded-[8px] text-charcoal-500 hover:text-charcoal-800 hover:bg-warm-100 transition-colors cursor-pointer"
             aria-label={`Bildirishnomalar${unreadCount > 0 ? `, ${unreadCount} o'qilmagan` : ""}`}
           >
             <Bell className="w-[18px] h-[18px]" />

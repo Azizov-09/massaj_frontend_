@@ -1,7 +1,7 @@
-﻿import { Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useStore } from "@/store";
 import { api } from "@/services/api";
-import { formatCurrency, formatDateTime } from "@/utils";
+import { formatCurrency, formatDate, formatDateTime } from "@/utils";
 export function ParentDashboard() {
   const user = useStore((s) => s.currentUser);
   const allChildren = useStore((s) => s.children);
@@ -33,19 +33,29 @@ export function ParentDashboard() {
           {user?.fullName} · Farzandlaringiz xizmatlari va oila hisobi.
         </p>
       </div>
-      <div className="grid sm:grid-cols-2 gap-4">
-        <article className="p-5 rounded-xl bg-white border">
-          <p>Oila depoziti</p>
-          <p className="text-2xl font-bold text-emerald-700">
-            {account ? formatCurrency(account.balance) : "Tasdiqlanmagan"}
-          </p>
-        </article>
-        <article className="p-5 rounded-xl bg-white border">
-          <p>Oila qarzi</p>
-          <p className="text-2xl font-bold text-danger-main">
-            {account ? formatCurrency(account.debt) : "Tasdiqlanmagan"}
-          </p>
-        </article>
+      <div className="space-y-2">
+        <div className="grid sm:grid-cols-2 gap-4">
+          <article className="p-5 rounded-xl bg-white border">
+            <p>Oila depoziti</p>
+            <p className="text-2xl font-bold text-emerald-700">
+              {account ? formatCurrency(account.balance) : "Tasdiqlanmagan"}
+            </p>
+          </article>
+          <article className="p-5 rounded-xl bg-white border">
+            <p>Oila qarzi</p>
+            <p className="text-2xl font-bold text-danger-main">
+              {account ? formatCurrency(account.debt) : "Tasdiqlanmagan"}
+            </p>
+          </article>
+        </div>
+        <div className="flex justify-end">
+          <Link
+            to="/dashboard/parent/balance"
+            className="text-sm font-semibold text-brand-600 hover:underline min-h-11 inline-flex items-center"
+          >
+            Moliya, to‘lovlar va tarix →
+          </Link>
+        </div>
       </div>
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Farzandlarim</h2>
@@ -96,7 +106,7 @@ export function ParentDashboard() {
           .map((a) => (
             <p key={a.id}>
               {children.find((c) => c.id === a.childId)?.fullName} ·{" "}
-              {a.date.slice(0, 10)} ·{" "}
+              {formatDate(a.date)} ·{" "}
               {["PRESENT", "LATE"].includes(a.status) ? "Keldi" : "Kelmadi"}
               {a.note ? ` · ${a.note}` : ""}
             </p>

@@ -49,7 +49,7 @@ export function ChildrenPage() {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('search') || '');
   const [activeTab, setActiveTab] = useState<ChildStatusFilter>('ACTIVE');
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(params.get('new') === '1');
   const [editing, setEditing] = useState<Child | null>(null);
   const [archiving, setArchiving] = useState<Child | null>(null);
   const [error, setError] = useState('');
@@ -660,20 +660,40 @@ export function ChildrenPage() {
                   {child.notes}
                 </p>
               )}
-              <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
-                <span className="text-charcoal-600">
-                  Oila depoziti:{' '}
-                  <strong className="text-emerald-700 font-semibold">
-                    {account ? formatCurrency(account.balance) : '0 so‘m'}
-                  </strong>
-                </span>
-                <span className="text-charcoal-400">·</span>
-                <span className="text-charcoal-600">
-                  Qarz:{' '}
-                  <strong className="text-rose-700 font-semibold">
-                    {account ? formatCurrency(account.debt) : '0 so‘m'}
-                  </strong>
-                </span>
+              <div className="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-charcoal-600">
+                    Oila depoziti:{' '}
+                    <strong className="text-emerald-700 font-semibold">
+                      {account ? formatCurrency(account.balance) : '0 so‘m'}
+                    </strong>
+                  </span>
+                  <span className="text-charcoal-400">·</span>
+                  <span className="text-charcoal-600">
+                    Qarz:{' '}
+                    <strong className="text-rose-700 font-semibold">
+                      {account ? formatCurrency(account.debt) : '0 so‘m'}
+                    </strong>
+                  </span>
+                </div>
+                {canManage && (
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      to={`/dashboard/super-admin/attendance?new=1&childId=${encodeURIComponent(child.id)}`}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-warm-300 bg-white px-3 text-xs font-semibold text-charcoal-800 hover:bg-warm-50"
+                    >
+                      + Qabulga yozish
+                    </Link>
+                    {child.parentId && (
+                      <Link
+                        to={`/dashboard/super-admin/cash?tab=payments&parentId=${encodeURIComponent(child.parentId)}`}
+                        className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-brand-50 px-3 text-xs font-semibold text-brand-700 hover:bg-brand-100"
+                      >
+                        + To‘lov kiritish
+                      </Link>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

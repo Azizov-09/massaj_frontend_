@@ -1,9 +1,8 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { format } from "date-fns";
 import { useStore } from "@/store";
 import { api } from "@/services/api";
-import { formatCurrency } from "@/utils";
+import { formatCurrency, getCenterDateString } from "@/utils";
 import type { DashboardAnalytics } from "@/types";
 
 export function SuperAdminDashboard() {
@@ -34,7 +33,7 @@ export function SuperAdminDashboard() {
     };
   }, [user?.role]);
 
-  const today = dashboard?.localToday || format(new Date(), "yyyy-MM-dd");
+  const today = dashboard?.localToday || getCenterDateString();
   const schedule = appointments
     .filter((a) => a.date === today)
     .sort((a, b) =>
@@ -96,25 +95,31 @@ export function SuperAdminDashboard() {
 
   return (
     <div className="p-4 lg:p-6 max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-wrap justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
+          <h1 className="text-2xl font-bold">Bosh sahifa</h1>
           <p className="text-charcoal-600">
-            {today} · Qabullar, to‘lovlar va oila hisoblari.
+            {today} · Bugungi ishlar, qabullar va oila hisoblari.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
-            className="rounded-xl px-4 min-h-11 flex items-center bg-brand-500 text-white font-semibold"
-            to="/dashboard/super-admin/attendance"
+            className="rounded-xl px-4 min-h-11 inline-flex items-center bg-white border border-warm-300 font-semibold text-charcoal-800 hover:bg-warm-50"
+            to="/dashboard/super-admin/clients?new=1"
           >
-            Qabul va davomat
+            + Mijoz qo‘shish
           </Link>
           <Link
-            className="rounded-xl px-4 min-h-11 flex items-center bg-white border font-semibold"
-            to="/dashboard/super-admin/cash"
+            className="rounded-xl px-4 min-h-11 inline-flex items-center bg-brand-500 text-white font-semibold hover:bg-brand-600"
+            to="/dashboard/super-admin/attendance?new=1"
           >
-            Balans to‘ldirish
+            + Qabul yaratish
+          </Link>
+          <Link
+            className="rounded-xl px-4 min-h-11 inline-flex items-center bg-white border border-warm-300 font-semibold text-charcoal-800 hover:bg-warm-50"
+            to="/dashboard/super-admin/cash?tab=payments"
+          >
+            + To‘lov qayd qilish
           </Link>
         </div>
       </div>

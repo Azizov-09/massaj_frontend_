@@ -534,10 +534,12 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
       )}
       {/* KPI Cards Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("ALL")}
+          aria-label="Barcha xronologik qaydlarni ko'rsatish"
           className={cn(
-            "cursor-pointer transition-all duration-200 rounded-[14px]",
+            "w-full text-left cursor-pointer transition-all duration-200 rounded-[14px] focus-visible:outline-2 focus-visible:outline-brand-600",
             activeTab === "ALL"
               ? "ring-2 ring-brand-500 shadow-sm"
               : "hover:scale-[1.01]",
@@ -552,12 +554,14 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
             accentColor="brand"
             index={0}
           />
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("NOTE")}
+          aria-label="Kuzatuvlar statistikasi bo'yicha saralash"
           className={cn(
-            "cursor-pointer transition-all duration-200 rounded-[14px]",
+            "w-full text-left cursor-pointer transition-all duration-200 rounded-[14px] focus-visible:outline-2 focus-visible:outline-brand-600",
             activeTab === "NOTE"
               ? "ring-2 ring-brand-500 shadow-sm"
               : "hover:scale-[1.01]",
@@ -572,12 +576,14 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
             accentColor="brand"
             index={1}
           />
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("ASSESSMENT")}
+          aria-label="Baholashlar statistikasi bo'yicha saralash"
           className={cn(
-            "cursor-pointer transition-all duration-200 rounded-[14px]",
+            "w-full text-left cursor-pointer transition-all duration-200 rounded-[14px] focus-visible:outline-2 focus-visible:outline-brand-600",
             activeTab === "ASSESSMENT"
               ? "ring-2 ring-blue-500 shadow-sm"
               : "hover:scale-[1.01]",
@@ -592,7 +598,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
             accentColor="blue"
             index={2}
           />
-        </div>
+        </button>
       </div>
 
       {/* Clinical Guidance Banner */}

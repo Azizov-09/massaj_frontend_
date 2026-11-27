@@ -531,10 +531,11 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
       )}
       {/* KPI Cards Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div
+        <button
+          type="button"
           onClick={() => setScoreTab("ALL")}
           className={cn(
-            "cursor-pointer transition-all duration-200 rounded-[14px]",
+            "w-full text-left cursor-pointer transition-all duration-200 rounded-[14px] focus-visible:outline-2 focus-visible:outline-brand-600",
             scoreTab === "ALL"
               ? "ring-2 ring-brand-500 shadow-sm"
               : "hover:scale-[1.01]",
@@ -549,12 +550,13 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
             accentColor="brand"
             index={0}
           />
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
           onClick={() => setScoreTab("HIGH")}
           className={cn(
-            "cursor-pointer transition-all duration-200 rounded-[14px]",
+            "w-full text-left cursor-pointer transition-all duration-200 rounded-[14px] focus-visible:outline-2 focus-visible:outline-brand-600",
             scoreTab === "HIGH"
               ? "ring-2 ring-emerald-500 shadow-sm"
               : "hover:scale-[1.01]",
@@ -569,12 +571,13 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
             accentColor="sage"
             index={1}
           />
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
           onClick={() => setScoreTab("HIGH")}
           className={cn(
-            "cursor-pointer transition-all duration-200 rounded-[14px]",
+            "w-full text-left cursor-pointer transition-all duration-200 rounded-[14px] focus-visible:outline-2 focus-visible:outline-brand-600",
             scoreTab === "HIGH"
               ? "ring-2 ring-amber-500 shadow-sm"
               : "hover:scale-[1.01]",
@@ -589,7 +592,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
             accentColor="gold"
             index={2}
           />
-        </div>
+        </button>
 
         <div>
           <KpiCard
