@@ -38,6 +38,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 export function LoginPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const clinicPhone = useStore((s) => s.clinicSettings?.phone);
 
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
@@ -163,16 +164,23 @@ export function LoginPage() {
       <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 md:p-10 lg:p-12 relative overflow-y-auto">
         {/* Top navigation helper row */}
         <div className="flex items-center justify-end w-full max-w-md mx-auto mb-6">
-          <div className="flex items-center gap-1.5 text-xs text-charcoal-400">
-            <Phone className="w-3.5 h-3.5 text-brand-500" />
-            <span className="hidden sm:inline">Qo‘llab-quvvatlash:</span>
-            <a
-              href="tel:+998712000000"
-              className="font-semibold text-charcoal-700 hover:text-brand-600"
-            >
-              +998 71 200 00 00
-            </a>
-          </div>
+          {clinicPhone ? (
+            <div className="flex items-center gap-1.5 text-xs text-charcoal-400">
+              <Phone className="w-3.5 h-3.5 text-brand-500" />
+              <span className="hidden sm:inline">Markaz telefoni:</span>
+              <a
+                href={`tel:${clinicPhone.replace(/[^\d+]/g, "")}`}
+                className="font-semibold text-charcoal-700 hover:text-brand-600"
+              >
+                {clinicPhone}
+              </a>
+            </div>
+          ) : (
+            <div className="text-xs text-charcoal-400 flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5 text-brand-500" />
+              <span>Faqat ro‘yxatdan o‘tgan foydalanuvchilar uchun</span>
+            </div>
+          )}
         </div>
 
         {/* Center Container Card */}
@@ -321,7 +329,7 @@ export function LoginPage() {
                   </button>
                 </div>
                 {errors.password && (
-                  <p className="mt-1 text-xs text-rose-600 font-medium">
+                  <p role="alert" className="mt-1 text-xs text-rose-600 font-medium">
                     {errors.password.message}
                   </p>
                 )}
@@ -402,40 +410,39 @@ export function LoginPage() {
                 Xavfsizlik eslatmasi
               </p>
               <p className="mt-1 leading-relaxed">
-                Tibbiy va klinik ma'lumotlar xavfsizligi sababli, foydalanuvchi
-                hisobi paroli faqat markaz administratsiyasi tomonidan
-                tasdiqlanadi.
+                Tibbiy va klinik ma'lumotlar xavfsizligi sababli parol mustaqil tiklanmaydi — kirish ma'lumotlarini faqat markaz egasi yangilaydi.
               </p>
             </div>
           </div>
 
           <div className="space-y-2">
             <p className="font-bold text-charcoal-800">
-              Qayta tiklash tartibi:
+              Parolni tiklash tartibi:
             </p>
             <ol className="list-decimal list-inside space-y-1 text-charcoal-600 leading-relaxed">
-              <li>Markaz operatori yoki administratoriga qo‘ng‘iroq qiling.</li>
+              <li>Markaz egasi bilan bog‘laning va ro‘yxatdan o‘tgan telefon raqamingizni ayting.</li>
               <li>
-                Tizimda ro‘yxatdan o‘tgan telefon raqamingizni tasdiqlang.
+                Markaz egasi profilingiz uchun vaqtinchalik yangi parol belgilaydi.
               </li>
               <li>
-                SMS orqali kelgan bir martalik kod yordamida yangi parol
-                o‘rnating.
+                Tizimga kirgach «Profilim» bo‘limidan shaxsiy parolingizni o‘zgartiring.
               </li>
             </ol>
           </div>
 
-          <div className="p-3 rounded-xl bg-white border border-warm-200 flex items-center justify-between">
-            <span className="font-medium text-charcoal-500">
-              Administrator telefoni:
-            </span>
-            <a
-              href="tel:+998712000000"
-              className="font-bold text-brand-600 hover:underline"
-            >
-              +998 71 200 00 00
-            </a>
-          </div>
+          {clinicPhone && (
+            <div className="p-3 rounded-xl bg-white border border-warm-200 flex items-center justify-between">
+              <span className="font-medium text-charcoal-500">
+                Markaz egasi telefoni:
+              </span>
+              <a
+                href={`tel:${clinicPhone.replace(/[^\d+]/g, "")}`}
+                className="font-bold text-brand-600 hover:underline"
+              >
+                {clinicPhone}
+              </a>
+            </div>
+          )}
 
           <div className="pt-2 flex justify-end">
             <Button

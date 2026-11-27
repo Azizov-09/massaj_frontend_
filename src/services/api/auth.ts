@@ -62,7 +62,6 @@ export class AuthApi {
   public async login(dto: LoginDto): Promise<LoginResponse> {
     const res = await this.client.post<LoginApiEnvelope>("/auth/login", dto);
     const token = res?.accessToken || res?.data?.accessToken || res?.token;
-    const refreshToken = res?.refreshToken || res?.data?.refreshToken;
     const rawUser = res?.user || res?.data?.user;
     if (
       !token ||
@@ -71,15 +70,10 @@ export class AuthApi {
       !["SUPER_ADMIN", "ADMIN", "PARENT", "SPECIALIST"].includes(rawUser.role)
     )
       throw new ApiError("Server foydalanuvchini tasdiqlamadi", 502);
-    if (token) {
-      this.client.setToken(token);
-    }
-    if (refreshToken) {
-      this.client.setInMemoryRefreshToken(refreshToken);
-    }
+    this.client.setToken(token);
+    this.client.setRefreshToken(null);
     return {
       accessToken: token,
-      refreshToken,
       user: normalizePublicUser(rawUser),
     };
   }
@@ -102,18 +96,14 @@ export class AuthApi {
     return normalizePublicUser(rawUser);
   }
 
-  public async logout(refreshToken?: string): Promise<void> {
+  public async logout(): Promise<void> {
     try {
-      const token = refreshToken || this.client.getInMemoryRefreshToken();
-      await this.client.post(
-        "/auth/logout",
-        token ? { refreshToken: token } : {},
-      );
+      await this.client.post("/auth/logout", {});
     } catch {
-      // Ignored
+      // Ignored: cookie clearing still happens locally
     } finally {
       this.client.setToken(null);
-      this.client.setInMemoryRefreshToken(null);
+      this.client.setRefreshToken(null);
     }
   }
 

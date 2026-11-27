@@ -136,58 +136,52 @@ export interface RequestOptions extends RequestInit {
 
 export class ApiClient {
   private token: string | null = null;
-  private inMemoryRefreshToken: string | null = null;
   private baseUrl: string;
   private refreshPromise: Promise<string | null> | null = null;
 
   constructor(baseUrl: string = BASE_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
-    this.token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
-    this.inMemoryRefreshToken = typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null;
+    this.purgeLegacyTokenStorage();
+  }
+
+  private purgeLegacyTokenStorage() {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage?.removeItem('access_token');
+      window.localStorage?.removeItem('refresh_token');
+      window.sessionStorage?.removeItem('access_token');
+      window.sessionStorage?.removeItem('refresh_token');
+    } catch {
+      /* Ignore storage access restrictions */
+    }
   }
 
   public setToken(token: string | null) {
     this.token = token;
-    if (typeof window !== 'undefined') {
-      if (token) {
-        localStorage.setItem('access_token', token);
-      } else {
-        localStorage.removeItem('access_token');
-      }
+    if (!token) {
+      this.purgeLegacyTokenStorage();
     }
   }
 
   public getToken(): string | null {
-    if (!this.token && typeof window !== 'undefined') {
-      this.token = localStorage.getItem('access_token');
-    }
     return this.token;
   }
 
-  public setInMemoryRefreshToken(token: string | null) {
-    this.setRefreshToken(token);
+  public setInMemoryRefreshToken(_token: string | null) {
+    this.setRefreshToken(null);
   }
 
   public getInMemoryRefreshToken(): string | null {
-    return this.getRefreshToken();
+    return null;
   }
 
-  public setRefreshToken(token: string | null) {
-    this.inMemoryRefreshToken = token;
-    if (typeof window !== 'undefined') {
-      if (token) {
-        localStorage.setItem('refresh_token', token);
-      } else {
-        localStorage.removeItem('refresh_token');
-      }
-    }
+  public setRefreshToken(_token: string | null) {
+    // Refresh tokens live exclusively in HttpOnly cookies; purge any legacy JS token keys.
+    this.purgeLegacyTokenStorage();
   }
 
   public getRefreshToken(): string | null {
-    if (!this.inMemoryRefreshToken && typeof window !== 'undefined') {
-      this.inMemoryRefreshToken = localStorage.getItem('refresh_token');
-    }
-    return this.inMemoryRefreshToken;
+    return null;
   }
 
   private isTokenExpired(token: string | null): boolean {
@@ -218,11 +212,7 @@ export class ApiClient {
 
     this.refreshPromise = (async () => {
       try {
-        const storedRefreshToken = this.getRefreshToken();
         const refreshUrl = this.buildUrl('/auth/refresh');
-        const payloadBody = storedRefreshToken && storedRefreshToken.length >= 20
-          ? JSON.stringify({ refreshToken: storedRefreshToken })
-          : JSON.stringify({});
 
         const res = await fetch(refreshUrl, {
           method: 'POST',
@@ -231,19 +221,15 @@ export class ApiClient {
             Accept: 'application/json',
           },
           credentials: 'include', // Send HttpOnly refresh_token cookie
-          body: payloadBody,
+          body: JSON.stringify({}),
         });
 
         if (res.ok) {
           const data = await res.json();
           const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
-          const newRefresh = data?.refreshToken || data?.data?.refreshToken;
 
           if (newAccess) {
             this.setToken(newAccess);
-            if (newRefresh) {
-              this.setRefreshToken(newRefresh);
-            }
             return newAccess;
           }
         }
@@ -299,7 +285,10 @@ export class ApiClient {
     options: RequestOptions = {},
     params?: Record<string, any>
   ): Promise<T> {
-    const isAuthPath = endpoint.includes('/auth/login') || endpoint.includes('/auth/refresh');
+    const isAuthPath =
+      endpoint.includes('/auth/login') ||
+      endpoint.includes('/auth/refresh') ||
+      endpoint.includes('/auth/logout');
 
     // Proactively verify token expiration BEFORE firing protected request
     let token = this.getToken();
@@ -332,7 +321,10 @@ export class ApiClient {
       if (!response.ok) {
         // Automatic 401 retry interceptor with single-flight refresh
         if (response.status === 401) {
-          const isAuthPath = endpoint.includes('/auth/login') || endpoint.includes('/auth/refresh');
+          const isAuthPath =
+      endpoint.includes('/auth/login') ||
+      endpoint.includes('/auth/refresh') ||
+      endpoint.includes('/auth/logout');
           if (!isAuthPath && !options._retry) {
             const newToken = await this.refreshAccessToken();
             if (newToken) {
@@ -398,13 +390,17 @@ export class ApiClient {
 
         const codeMessages: Record<string, string> = {
           VERSION_CONFLICT:
-            "Ma'lumot boshqa foydalanuvchi tomonidan o'zgartirilgan. Sahifani yangilab qayta urining.",
+            "Ma'lumot boshqa amal orqali yangilangan. Sahifani yangilab qayta urining.",
           IDEMPOTENCY_KEY_CONFLICT:
             "Bir xil amal kaliti bilan boshqa ma'lumot yuborildi. Amalni qaytadan boshlang.",
           SERIALIZATION_RETRY_EXHAUSTED:
             "Serverda bir vaqtning o'zida bandlik yuz berdi. Birozdan so'ng qayta urinib ko'ring.",
           LEGACY_CHARGE_EXISTS:
-            "Ushbu qabul uchun avvalgi yechilmagan xizmat haqi yozuvi mavjud. Administrator bilan tekshiring.",
+            "Ushbu qabul uchun avvalgi yechilmagan xizmat haqi yozuvi mavjud. Markaz egasi bilan tekshiring.",
+          BILLING_STATE_MISSING:
+            "Qabulning hisob-kitob holati topilmadi. Sahifani yangilab qayta tekshiring.",
+          BILLING_STATE_INCONSISTENT:
+            "Qabulning hisob-kitob holatida nomuvofiqlik aniqlandi. Sahifani yangilab tekshiring.",
           ASSIGNMENT_CAPACITY_EXCEEDED:
             "Biriktirilgan xizmatdagi barcha seanslar band qilingan.",
           ASSIGNMENT_COMPLETED_EXCEEDED:
@@ -414,7 +410,7 @@ export class ApiClient {
           ABSENT_ALREADY_RESCHEDULED:
             "Bu qabul boshqa kunga ko'chirilgan; eski yozuvni keldi deb belgilab bo'lmaydi.",
           OWNER_SPECIALIST_LINK_REQUIRED:
-            "Rahbar hisobiga mutaxassis profili biriktirilmagan. Klinik yozuvlar uchun profilni bog'lang.",
+            "Markaz egasi hisobiga mutaxassis profili biriktirilmagan. Klinik yozuvlar uchun profilni bog'lang.",
         };
 
         const rawMsg = Array.isArray(errData?.message)
@@ -426,10 +422,10 @@ export class ApiClient {
         const lower = rawMsg.toLowerCase();
         let errorMessage = '';
 
-        if (backendCode && rawMsg && rawMsg.trim().length > 0 && response.status !== 401) {
-          errorMessage = rawMsg;
-        } else if (backendCode && codeMessages[backendCode]) {
+        if (backendCode && codeMessages[backendCode]) {
           errorMessage = codeMessages[backendCode];
+        } else if (backendCode && rawMsg && rawMsg.trim().length > 0 && response.status !== 401) {
+          errorMessage = rawMsg;
         } else if (lower.includes('phone number is already registered') || (lower.includes('phone') && lower.includes('already'))) {
           errorMessage = "Ushbu telefon raqami allaqachon ro'yxatdan o'tgan.";
         } else if (lower.includes('email') && (lower.includes('already') || lower.includes('exists'))) {

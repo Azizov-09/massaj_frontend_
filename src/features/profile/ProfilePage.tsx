@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   User, Lock, Save, AlertCircle
 } from 'lucide-react';
@@ -10,7 +11,8 @@ import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/KpiCard';
 
 export function ProfilePage() {
-  const { currentUser, updateCurrentUser } = useAuth();
+  const navigate = useNavigate();
+  const { currentUser, updateCurrentUser, logout } = useAuth();
   const addToast = useStore(s => s.addToast);
 
   const [fullName, setFullName] = useState(currentUser?.fullName || '');
@@ -75,12 +77,20 @@ export function ProfilePage() {
         specialistLinkCode: updated.specialistLinkCode ?? currentUser.specialistLinkCode,
       });
       setPhoneCurrentPassword('');
+      if (isPhoneChanged) {
+        addToast({
+          type: 'info',
+          title: 'Telefon raqami yangilandi',
+          description: "Xavfsizlik uchun barcha sessiyalar yopildi. Yangi raqam bilan qayta kiring.",
+        });
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
       addToast({
         type: 'success',
         title: 'Profil yangilandi',
-        description: isPhoneChanged
-          ? "Telefon raqamingiz yangilandi va boshqa sessiyalar yopildi."
-          : 'Shaxsiy ma’lumotlaringiz muvaffaqiyatli saqlandi',
+        description: 'Shaxsiy ma’lumotlaringiz muvaffaqiyatli saqlandi',
       });
     } catch (err: unknown) {
       setIsInfoShaking(true);
@@ -163,7 +173,7 @@ export function ProfilePage() {
           <div>
             <p className="font-semibold">Mutaxassis profili biriktirilmagan (OWNER_SPECIALIST_LINK_REQUIRED)</p>
             <p className="text-xs mt-0.5">
-              Rahbar hisobingiz bilan klinik baholash yoki rivojlanish yozuvlarini kiritish uchun administrator orqali mutaxassis profilini biriktiring.
+              Markaz egasi hisobingizga massajchi mutaxassis profili hali bog‘lanmagan. Klinik baholash va rivojlanish yozuvlarini kiritish uchun hisobingizga mutaxassis yozuvini biriktiring.
             </p>
           </div>
         </div>
@@ -228,14 +238,19 @@ export function ProfilePage() {
             />
 
             {isPhoneChanged && (
-              <Input
-                label="Telefonni tasdiqlash uchun joriy parol"
-                type="password"
-                required
-                placeholder="••••••••"
-                value={phoneCurrentPassword}
-                onChange={e => setPhoneCurrentPassword(e.target.value)}
-              />
+              <div className="space-y-3">
+                <p role="status" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Telefon raqamini o‘zgartirsangiz, xavfsizlik uchun barcha faol sessiyalar yopiladi va yangi raqam bilan qayta kirishingiz talab etiladi.
+                </p>
+                <Input
+                  label="Telefonni tasdiqlash uchun joriy parol"
+                  type="password"
+                  required
+                  placeholder="••••••••"
+                  value={phoneCurrentPassword}
+                  onChange={e => setPhoneCurrentPassword(e.target.value)}
+                />
+              </div>
             )}
 
             <div className="pt-2 flex justify-end">
