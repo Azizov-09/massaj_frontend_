@@ -1,12 +1,15 @@
 {
-  "rewrites": [
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
     {
-      "source": "/api/:path*",
-      "destination": "http://104.248.29.65/api/:path*"
+      "src": "/api(?:/.*)?",
+      "status": 503,
+      "headers": { "Cache-Control": "no-store" }
     },
+    { "handle": "filesystem" },
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "src": "/.*",
+      "dest": "/index.html"
     }
   ]
 }

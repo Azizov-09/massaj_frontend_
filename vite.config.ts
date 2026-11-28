@@ -2,8 +2,14 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
+import { loadEnv } from 'vite';
+import { validateReleaseConfig } from './src/config/release-config.ts';
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build') {
+    validateReleaseConfig({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env });
+  }
+  return {
   plugins: [
     react(),
     tailwindcss(),
@@ -48,4 +54,5 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
   },
+  };
 });

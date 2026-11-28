@@ -99,10 +99,8 @@ function resolveDefaultBaseUrl(): string {
     typeof window.document !== 'undefined' &&
     Boolean(window.location?.origin);
 
-  // CRITICAL: When the page is loaded over HTTPS (such as Vercel https://massaj-frontend-zfqe.vercel.app),
-  // modern browsers strictly block any direct HTTP calls with (blocked:mixed-content).
-  // If envUrl is unencrypted http:// or relative, we MUST route through the same-origin proxy
-  // (vercel.json rewrites /api/:path* -> http://104.248.29.65/api/:path*) to eliminate mixed content.
+  // HTTPS pages use an HTTPS API or the same-origin API path. The Vercel API path
+  // returns 503 until an approved HTTPS upstream is configured; never proxy to HTTP.
   if (isBrowser && window.location.protocol === 'https:') {
     if (envUrl && envUrl.startsWith('https://')) {
       return envUrl;
