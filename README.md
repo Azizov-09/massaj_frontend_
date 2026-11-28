@@ -1,112 +1,73 @@
-# 🩺 Bolalar Massaj va Reabilitatsiya Markazi — CRM Frontend
+# MASSAJ CRM frontend
 
-Zamonaviy bolalar reabilitatsiya va massaj markazi boshqaruvi uchun mo‘ljallangan korporativ CRM tizimi frontend qismi.
+React 19, TypeScript and Vite UI for a children's massage and rehabilitation
+center. One owner manages clients, children/parents, services, appointments and
+attendance, cash, reports and settings. Parents have a separate private workspace
+for their children, progress, family wallet and notifications.
 
----
+The owner sidebar retains seven primary entries. Compatibility redirects,
+cookie authentication, pending-operation recovery and the responsive UI are
+preserved. There are no built-in demo accounts or local financial substitutes.
 
-## 🚀 Texnologik Stek
+## Local setup
 
-- **Freymvork:** React 19 + TypeScript + Vite 8
-- **Marshrutlash:** React Router v7 (Lazy loading & Code splitting)
-- **Holat boshqaruvi (State Management):** Zustand 5 (`useShallow` bilan optimallashtirilgan)
-- **Stilizatsiya:** Tailwind CSS
-- **Animatsiyalar:** Framer Motion
-- **Grafiklar & Dashboard:** Recharts
-- **Ikonkalar:** Lucide React
-- **Sanalar bilan ishlash:** Date-fns
-- **Testlash:** Vitest (JSDOM)
-- **Linter:** Oxlint
+Use Node.js 24 and npm with the committed lockfile:
 
----
-
-## 📁 Loyiha Strukturasi
-
-```text
-src/
-├── components/          # Umumiy UI va Layout komponentlari
-│   ├── layout/          # Sidebar, Header, AppLayout, DashboardLayout
-│   └── ui/              # Button, Modal, DataTable, ErrorBoundary, KpiCard
-├── data/                # Dastlabki mock ma'lumotlar (seed.ts)
-├── features/            # Modulli biznes funksionalliklar (Domain-driven)
-│   ├── activity/        # Tizim harakatlari jurnali (Audit logs)
-│   ├── admins/          # Administratorlar boshqaruvi
-│   ├── analytics/       # Tahliliy hisobotlar va diagrammalar
-│   ├── appointments/    # Qabullar ro‘yxati va band qilish
-│   ├── assessments/     # Birlamchi va davriy diagnostika
-│   ├── attendance/      # Davomat qaydnomalari
-│   ├── auth/            # Kirish, Guardlar va Ruxsatlar
-│   ├── balance/         # Mijozlar balansi
-│   ├── children/        # Reabilitatsiyadagi bolalar kartochkalari
-│   ├── dashboard/       # Rollar bo‘yicha dashboardlar (Admin, Specialist, Parent)
-│   ├── debtors/         # Qarzdorlik monitoringi
-│   ├── employees/       # Xodimlar boshqaruvi
-│   ├── goals/           # Reabilitatsiya maqsadlari
-│   ├── landing/         # Ommaviy Landing sahifasi
-│   ├── notifications/   # Xabarnomalar
-│   ├── parents/         # Ota-onalar profillari
-│   ├── payments/        # To‘lovlar monitoringi
-│   ├── profile/         # Shaxsiy profil sozlamalari
-│   ├── progress/        # Bolaning dinamik rivojlanish grafigi
-│   ├── reports/         # Moliyaviy va operatsion hisobotlar
-│   ├── schedule/        # Mutaxassislar ish jadvali
-│   ├── services/        # Markaz xizmatlari katalogi
-│   ├── sessions/        # Muolaja seanslari
-│   ├── settings/        # Markaz sozlamalari
-│   ├── specialists/     # Mutaxassislar ro‘yxati
-│   └── transactions/    # Moliyaviy tranzaksiyalar
-├── router.tsx           # Asosiy yo‘naltirish (Code-split marshrutlar)
-├── services/            # API mijozi va moliya kalkulyatori
-├── store/               # Zustand global do‘koni
-├── types/               # TypeScript turlari va interfeyslari
-└── utils/               # Yordamchi utilitalar (formatlash, sana, ID)
+```sh
+npm ci
+npm run dev
 ```
 
----
+Create a private `.env` from `.env.example`. Use `VITE_API_URL=/api/v1` for the
+local same-origin proxy. The development UI runs on `http://localhost:3001`;
+`VITE_DEV_PROXY_TARGET` defaults to `http://127.0.0.1:3000`. Configure the backend
+to allow that frontend origin and supply the complete v1 workflow contract
+documented in [the production runbook](../MASSAJ-BACKEND/docs/production-runbook.md).
+Never put secrets in `VITE_*`: these values are public browser bundle contents.
 
-## 🏃 Loyihani Ishga Tushirish
+Start and provision the backend using [its setup guide](../MASSAJ-BACKEND/README.md).
+This frontend does not create a database or seed login credentials.
 
-### 1. Bog‘liqliklarni o‘rnatish:
-```bash
-npm install
-```
+## Quality checks
 
-### 2. Dasturchi rejimida ishga tushirish (Dev Server):
-```bash
-npm run dev -- --port 3001
-```
-Ilova `http://localhost:3001` manzilida ishga tushadi.
-
-### 3. Avtomatlashgan testlarni yurgizish:
-```bash
-npm run test
-```
-
-### 4. Ishlab chiqarish (Production) build yaratish:
-```bash
+```sh
+npx tsc --noEmit
+npm run lint
+npm test
 npm run build
 ```
 
-### 5. Kod sifatini tekshirish (Linter):
-```bash
-npm run lint
-```
+The unit suite mocks HTTP calls and must not contact a configured real backend.
+It contains 135 tests, including five release safety regressions. Those five
+can also be run with `npx vitest run src/config/release-config.test.ts`.
+If the local execution sandbox prevents worker creation, use an approved test
+process rather than changing or removing assertions.
 
----
+`npm run build` requires `VITE_API_URL=/api/v1` or a valid HTTPS `/api/v1` URL and
+the complete `VITE_CLINIC_WORKFLOW_CONTRACT`. Missing/HTTP/incomplete settings
+fail the build. For reproducible baseline comparisons, this cleanup supplied
+the documented non-secret contract as process variables without editing `.env`.
 
-## 👥 Demo Rollar va Kirish Ma'lumotlari
+## Production
 
-Tizimda 3 xil foydalanuvchi roli mavjud (Login sahifasidagi 1-klik tezkor tugmalar orqali ham kirish mumkin):
+Vite outputs static deployment assets to `dist/`. Source tests, test fixtures,
+audit reports and local logs are outside the production bundle. Publish only
+that output; public assets are copied intentionally. Keep the committed
+`vercel.json`: `/api` and every descendant return **503** before static/SPA
+routing until a real backend HTTPS origin and certificate have been verified.
 
-1. **Super Admin:** `admin@demo.com` / `admin123`
-   - Barcha modullar, to‘lovlar, xodimlar, moliya, sozlamalar va tizim tahliliga to‘liq ruxsat.
-2. **Mutaxassis (Specialist):** `specialist@demo.com` / `specialist123`
-   - O‘z bemorlari, mashg‘ulotlar jadvali, davomat, diagnostika va natijalar monitoringi.
-3. **Ota-ona (Parent):** `parent@demo.com` / `parent123`
-   - Faqat o‘z farzandlarining grafigi, to‘lovlar tarixi, qarzdorlik holati va rivojlanish dinamikasi.
+Production remains **BLOCKED** by Zod's open high advisory, unverified backend
+HTTPS, outstanding real DB/browser acceptance and backup/restore rehearsal.
+Zod 3 remains in its existing range; a Zod 4 migration needs separate
+authorization. The UI only validates scalar form fields with Zod, which limits
+the demonstrated collection-exhaustion exposure but does not clear the advisory.
 
----
+- [Final release status](docs/final-release-status.md)
+- [API contract](../MASSAJ-BACKEND/docs/frontend-api-contract.md)
+- [Production deployment and environment](../MASSAJ-BACKEND/docs/production-runbook.md)
+- [Dependency security](../MASSAJ-BACKEND/docs/release-security.md)
 
-## 📝 O‘zgarishlar Tarixi va Arxitektura Auditlari
-
-Loyihada amalga oshirilgan barcha tizimli optimallashtirishlar va xatoliklar tuzatishlari haqida batafsil ma'lumot olish uchun [CHANGELOG.md](./CHANGELOG.md) hujjatiga qarang.
-Ko‘p agentli dasturlash jamoasi qoidalari uchun esa [AGENTS.md](./AGENTS.md) ga qarang.
+Six historical root documents have verified archive copies under
+`D:/MASSAJ-CRM-ARCHIVE/2026-11-28/frontend/`. Originals remain pending approval
+of removal. Their old demo credentials, routes and backend assumptions are not
+current setup instructions.
