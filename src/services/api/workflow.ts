@@ -113,7 +113,7 @@ function appointment(raw: any): Appointment {
     !raw.childId ||
     !raw.parentId ||
     !raw.serviceId ||
-    !raw.assignmentId ||
+    (raw.assignmentId != null && typeof raw.assignmentId !== "string") ||
     !Number.isInteger(raw.version) ||
     raw.version < 0 ||
     !Number.isSafeInteger(raw.price) ||

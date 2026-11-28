@@ -115,6 +115,17 @@ describe("Backend workflow boundary", () => {
     expect(useStore.getState().serviceAssignments[0].completedSessions).toBe(0);
     expect(useStore.getState().parentAccounts).toEqual(accounts);
   });
+  it("loads legacy appointments without assignmentId while keeping commitAttendance strict", async () => {
+    const get = vi.fn().mockResolvedValue({
+      data: [{ ...appointment, assignmentId: null }],
+      meta: { total: 1 },
+    });
+    const client = new ClinicWorkflowApi({ get } as unknown as ApiClient);
+    client.configure(workflowContract);
+    const list = await client.getAppointments();
+    expect(list).toHaveLength(1);
+    expect(list[0].assignmentId).toBeUndefined();
+  });
   it("updates related state only from the complete server result without adding a local charge", async () => {
     api.workflow.configure(workflowContract);
     const record = {

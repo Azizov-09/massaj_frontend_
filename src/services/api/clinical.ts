@@ -1,4 +1,5 @@
 import type { ApiClient } from './client';
+import { getAllPages } from './pagination';
 import type { CreateAssessmentDto, CreateProgressDto } from './types';
 import type { AttendanceRecord, Assessment, ProgressNote } from '@/types';
 
@@ -133,6 +134,16 @@ export class ClinicalApi {
   constructor(private client: ApiClient) {}
 
   // ── Assessments ──
+  public async getAssessments(params?: {
+    childId?: string;
+    specialistId?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }): Promise<Assessment[]> {
+    return getAllPages(this.client, '/assessments', params, normalizeAssessment);
+  }
+
   public async createAssessment(dto: CreateAssessmentDto): Promise<Assessment> {
     const res = await this.client.post<any>('/assessments', dto);
     const item = res?.data || res;
@@ -140,9 +151,31 @@ export class ClinicalApi {
   }
 
   // ── Progress Notes ──
+  public async getProgress(params?: {
+    childId?: string;
+    specialistId?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }): Promise<ProgressNote[]> {
+    return getAllPages(this.client, '/progress', params, normalizeProgress);
+  }
+
   public async createProgress(dto: CreateProgressDto): Promise<ProgressNote> {
     const res = await this.client.post<any>('/progress', dto);
     const item = res?.data || res;
     return normalizeProgress(item);
+  }
+
+  // ── Attendance ──
+  public async getAttendance(params?: {
+    childId?: string;
+    specialistId?: string;
+    appointmentId?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }): Promise<AttendanceRecord[]> {
+    return getAllPages(this.client, '/attendance', params, normalizeAttendance);
   }
 }

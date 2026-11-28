@@ -3,7 +3,7 @@ import {
   clearPendingOperation,
   getPendingOperation,
 } from "@/services/pending-operation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useStore } from "@/store";
 import { api, ApiError, formatApiErrorMessage } from "@/services/api";
@@ -17,10 +17,16 @@ export function PaymentsPage() {
   const parents = useStore((s) => s.parents);
   const payments = useStore((s) => s.payments);
   const accounts = useStore((s) => s.parentAccounts);
+  const fetchParentAccount = useStore((s) => s.fetchParentAccount);
   const record = useStore((s) => s.recordPayment);
   const [params] = useSearchParams();
   const canManage = user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
   const [parentId, setParentId] = useState(params.get("parentId") || "");
+  useEffect(() => {
+    if (canManage && parentId && !accounts[parentId] && typeof fetchParentAccount === "function") {
+      void fetchParentAccount(parentId);
+    }
+  }, [canManage, parentId, accounts, fetchParentAccount]);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("CASH");
   const [note, setNote] = useState("");

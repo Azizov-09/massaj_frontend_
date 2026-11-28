@@ -341,7 +341,8 @@ export function AttendancePage() {
                       disabled={
                         !api.workflow.enabled ||
                         busy ||
-                        !Number.isInteger(a.version)
+                        !Number.isInteger(a.version) ||
+                        !a.assignmentId
                       }
                       onClick={() => {
                         setSelected(a);

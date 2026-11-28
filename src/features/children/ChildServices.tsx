@@ -89,6 +89,10 @@ export function ChildServices({
       clearPendingOperation(userId || "anon", scope, operationId);
       setOpen(false);
       setExtending(null);
+      if (!extending) {
+        setServiceId("");
+        setTime("");
+      }
     } catch (e) {
       setError(
         formatApiErrorMessage(e) || "Saqlanmadi. Qayta urinib ko‘ring.",
@@ -112,6 +116,8 @@ export function ChildServices({
           <Button
             onClick={() => {
               setOpen(true);
+              setServiceId("");
+              setTime("");
               setCount(10);
               setError("");
             }}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useState, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   Baby, Search, Plus, Eye, Pencil, X, Phone,
@@ -39,6 +39,7 @@ export function ChildrenPage() {
   const allChildren = useStore((s) => s.children);
   const parents = useStore((s) => s.parents);
   const accounts = useStore((s) => s.parentAccounts);
+  const fetchParentAccount = useStore((s) => s.fetchParentAccount);
   const attendance = useStore((s) => s.attendance);
   const appointments = useStore((s) => s.appointments);
   const services = useStore((s) => s.services);
@@ -68,6 +69,13 @@ export function ChildrenPage() {
     const cid = params.get('childId');
     return children.find((c) => c.id === cid);
   }, [children, params]);
+
+  useEffect(() => {
+    const pid = child?.parentId;
+    if (canManage && pid && !accounts[pid] && typeof fetchParentAccount === 'function') {
+      void fetchParentAccount(pid);
+    }
+  }, [canManage, child?.parentId, accounts, fetchParentAccount]);
 
   const section = params.get('section') || 'services';
 

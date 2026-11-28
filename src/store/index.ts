@@ -109,6 +109,7 @@ interface UIState {
 interface Actions {
   // Sync
   fetchInitialData: () => Promise<void>;
+  fetchParentAccount: (parentId: string) => Promise<ParentAccount | null>;
 
   fetchServiceAssignments: (childId: string) => Promise<void>;
   createServiceAssignment: (
@@ -195,6 +196,8 @@ interface Actions {
 // ─── Combined Store ───────────────────────────────────────
 
 type Store = AuthState & DataState & UIState & Actions;
+
+let _dataMutationSeq = 0;
 
 export const useStore = create<Store>()(
   persist(
@@ -366,6 +369,29 @@ export const useStore = create<Store>()(
       isInitialized: false,
       dataError: null,
 
+      fetchParentAccount: async (parentId: string) => {
+        if (!parentId || IS_TEST_ENV || !api.getToken()) return null;
+        try {
+          const value = await api.finance.getParentBalance(parentId);
+          if (
+            !Number.isFinite(value.balance) ||
+            !Number.isFinite(value.debt) ||
+            value.balance < 0 ||
+            value.debt < 0 ||
+            (value.balance > 0 && value.debt > 0)
+          ) {
+            return null;
+          }
+          const acct: ParentAccount = { ...value, parentId };
+          set((s) => ({
+            parentAccounts: { ...s.parentAccounts, [parentId]: acct },
+          }));
+          return acct;
+        } catch {
+          return null;
+        }
+      },
+
       // ── Live Backend Synchronization ───────────────────
       fetchInitialData: async () => {
         if (IS_TEST_ENV) {
@@ -390,6 +416,7 @@ export const useStore = create<Store>()(
           return;
         }
 
+        const fetchStartMutationSeq = _dataMutationSeq;
         set({ isLoadingData: true, dataError: null });
         try {
           let user = get().currentUser;
@@ -445,79 +472,63 @@ export const useStore = create<Store>()(
             ? api.portal.getMyChildren()
             : api.children.getAll({ limit: 100 });
 
-          const loadClinicalPerChild = async <T>(
-            loader: (childId: string) => Promise<T[]>,
-          ): Promise<T[]> => {
-            const children = await childrenRequest;
-            const combined: T[] = [];
-            const batchSize = 8;
-            for (let index = 0; index < children.length; index += batchSize) {
-              const batch = children.slice(index, index + batchSize);
-              const batchResults = await Promise.allSettled(
-                batch.map((child) => loader(child.id)),
-              );
-              if (batchResults.some((result) => result.status === "rejected"))
-                throw new Error("Bola tarixi to‘liq yuklanmadi");
-              batchResults.forEach((result) => {
-                if (
-                  result.status === "fulfilled" &&
-                  Array.isArray(result.value)
-                ) {
-                  combined.push(...result.value);
-                }
-              });
-            }
-            return combined;
-          };
-
           const assessmentsRequest = isParent
             ? api.portal.getMyAssessments()
-            : loadClinicalPerChild((childId) =>
-                api.children.getAssessments(childId),
-              );
+            : api.clinical.getAssessments({ limit: 100 });
           const progressRequest = isParent
             ? api.portal.getMyProgress()
-            : loadClinicalPerChild((childId) =>
-                api.children.getProgress(childId),
-              );
+            : api.clinical.getProgress({ limit: 100 });
 
           const appointmentsRequest = api.workflow.enabled
             ? api.workflow.getAppointments()
             : emptyList();
           const attendanceRequest = isParent
             ? api.portal.getMyAttendances()
-            : loadClinicalPerChild((childId) =>
-                api.children.getAttendance(childId),
-              );
+            : api.clinical.getAttendance({ limit: 100 });
+          const validateAccount = (
+            parentId: string,
+            value: { balance: number; debt: number },
+          ): ParentAccount => {
+            if (
+              !Number.isFinite(value.balance) ||
+              !Number.isFinite(value.debt) ||
+              value.balance < 0 ||
+              value.debt < 0 ||
+              (value.balance > 0 && value.debt > 0)
+            ) {
+              throw new Error("Oila hisobi serverda tasdiqlanmadi");
+            }
+            return { ...value, parentId };
+          };
           const accountsRequest = isParent
             ? api.portal.getMyBalance().then((value) => {
                 const pid = value.parentId || user!.parentId || user!.id;
                 return {
-                  [pid]: {
-                    parentId: pid,
-                    balance: value.balance,
-                    debt: value.debt,
-                  },
+                  [pid]: validateAccount(pid, value),
                 };
               })
             : isAdmin
-              ? parentsRequest.then(async (parents) => {
+              ? Promise.all([
+                  parentsRequest,
+                  api.finance.getDebtorsPage({ page: 1, limit: 100 }).catch(() => ({ items: [] })),
+                ]).then(async ([parents, debtorsPage]) => {
                   const accounts: Record<string, ParentAccount> = {};
-                  for (let index = 0; index < parents.length; index += 8) {
+                  for (const debtor of debtorsPage.items) {
+                    if (debtor.parentId) {
+                      accounts[debtor.parentId] = validateAccount(debtor.parentId, {
+                        balance: debtor.balance,
+                        debt: debtor.debt,
+                      });
+                    }
+                  }
+                  const recentParents = parents
+                    .filter((p) => !accounts[p.id])
+                    .slice(0, 25);
+                  for (let index = 0; index < recentParents.length; index += 8) {
                     await Promise.all(
-                      parents.slice(index, index + 8).map(async (parent) => {
-                        const value = await api.finance.getParentBalance(
-                          parent.id,
-                        );
-                        if (
-                          !Number.isFinite(value.balance) ||
-                          !Number.isFinite(value.debt) ||
-                          value.balance < 0 ||
-                          value.debt < 0 ||
-                          (value.balance > 0 && value.debt > 0)
-                        )
-                          throw new Error("Oila hisobi serverda tasdiqlanmadi");
-                        accounts[parent.id] = { ...value, parentId: parent.id };
+                      recentParents.slice(index, index + 8).map(async (parent) => {
+                        const value = await api.finance.getParentBalance(parent.id);
+                        accounts[parent.id] = validateAccount(parent.id, value);
                       }),
                     );
                   }
@@ -566,6 +577,20 @@ export const useStore = create<Store>()(
           const failures = results.filter(
             (result) => result.status === "rejected",
           );
+          if (failures.length > 0) {
+            console.warn(
+              "[Store] fetchInitialData partial failures:",
+              JSON.stringify(
+                results
+                  .map((r, idx) =>
+                    r.status === "rejected"
+                      ? { idx, reason: (r.reason as Error)?.message || String(r.reason) }
+                      : null,
+                  )
+                  .filter(Boolean),
+              ),
+            );
+          }
           const unauthorized = failures.some(
             (result) =>
               result.status === "rejected" &&
@@ -589,15 +614,25 @@ export const useStore = create<Store>()(
             return;
 
           set((state) => {
+            const mutatedDuringFetch = _dataMutationSeq !== fetchStartMutationSeq;
+            const mergeFresh = <T extends { id: string }>(
+              fetched: T[],
+              current: T[],
+            ): T[] => {
+              if (!mutatedDuringFetch) return fetched;
+              const seen = new Set(fetched.map((item) => item.id));
+              const localNew = current.filter((item) => !seen.has(item.id));
+              return [...localNew, ...fetched];
+            };
             let nextChildren =
               childrenRes.status === "fulfilled" &&
               Array.isArray(childrenRes.value)
-                ? childrenRes.value
+                ? mergeFresh(childrenRes.value, state.children)
                 : state.children;
             let nextParents =
               parentsRes.status === "fulfilled" &&
               Array.isArray(parentsRes.value)
-                ? parentsRes.value
+                ? mergeFresh(parentsRes.value, state.parents)
                 : state.parents;
             let nextSpecialists =
               specialistsRes.status === "fulfilled" &&
@@ -832,6 +867,7 @@ export const useStore = create<Store>()(
             }
           }
 
+          _dataMutationSeq += 1;
           set((s) => ({
             children: [child, ...s.children.filter((c) => c.id !== child.id)],
             parents: s.parents.map((p) =>
