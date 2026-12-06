@@ -29,18 +29,31 @@ describe('release safety gates', () => {
       expect(() => validateReleaseConfig({ ...valid, VITE_CLINIC_WORKFLOW_CONTRACT })).toThrow();
     }
   });
-  it('blocks every production API method before filesystem and SPA routing', () => {
+  it('rewrites production /api traffic over HTTPS to Render backend without returning SPA HTML for /api', () => {
     const config = JSON.parse(readFileSync(`${process.cwd()}/vercel.json`, 'utf8'));
-    const gate = config.routes[0];
-    for (const path of ['/api', '/api/', '/api/v1/auth/login', '/api/v1/payments/top-up']) {
-      expect(new RegExp(`^${gate.src}$`).test(path)).toBe(true);
+    const apiRewrite = config.rewrites[0];
+    const spaFallback = config.rewrites[1];
+    expect(apiRewrite).toEqual({
+      source: '/api/:path*',
+      destination: 'https://massaj-backend-1.onrender.com/api/:path*',
+    });
+    expect(spaFallback.destination).toBe('/index.html');
+    const spaRegex = new RegExp(`^${spaFallback.source}$`);
+    for (const apiPath of ['/api', '/api/', '/api/v1/health', '/api/v1/auth/login', '/api/v1/payments/top-up']) {
+      expect(spaRegex.test(apiPath)).toBe(false);
     }
-    expect(gate.status).toBe(503);
-    expect(gate.methods).toBeUndefined();
-    expect(gate.dest).toBeUndefined();
-    expect(gate.headers['Cache-Control']).toBe('no-store');
-    expect(config.routes[1]).toEqual({ handle: 'filesystem' });
-    expect(config.routes[2]).toEqual({ src: '/.*', dest: '/index.html' });
-    expect(JSON.stringify(config)).not.toContain('http://');
+    for (const appPath of ['/', '/login', '/dashboard', '/parents']) {
+      expect(spaRegex.test(appPath)).toBe(true);
+    }
+    const apiHeaders = config.headers.find((h: { source: string }) => h.source === '/api/:path*')?.headers ?? [];
+    expect(apiHeaders).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'x-vercel-enable-rewrite-caching', value: '0' }),
+        expect.objectContaining({ key: 'CDN-Cache-Control', value: 'no-store' }),
+      ]),
+    );
+    const raw = JSON.stringify(config);
+    expect(raw).not.toContain('http://');
+    expect(raw).not.toContain('104.248.29.65');
   });
 });

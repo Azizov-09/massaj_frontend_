@@ -99,8 +99,7 @@ function resolveDefaultBaseUrl(): string {
     typeof window.document !== 'undefined' &&
     Boolean(window.location?.origin);
 
-  // HTTPS pages use an HTTPS API or the same-origin API path. The Vercel API path
-  // returns 503 until an approved HTTPS upstream is configured; never proxy to HTTP.
+  // HTTPS pages use an HTTPS API or the same-origin /api/v1 path proxied by Vercel to Render over HTTPS.
   if (isBrowser && window.location.protocol === 'https:') {
     if (envUrl && envUrl.startsWith('https://')) {
       return envUrl;
@@ -126,10 +125,20 @@ function resolveDefaultBaseUrl(): string {
 }
 
 const BASE_URL = resolveDefaultBaseUrl();
+const DEFAULT_TIMEOUT_MS = 45_000;
+
+function isTestRuntimeEnv(): boolean {
+  return (
+    (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') ||
+    Boolean((import.meta as unknown as { env?: { VITEST?: unknown } }).env?.VITEST)
+  );
+}
 
 export interface RequestOptions extends RequestInit {
   _retry?: boolean;
   _serializationRetryCount?: number;
+  _coldStartRetryCount?: number;
+  timeoutMs?: number;
 }
 
 export class ApiClient {
@@ -203,53 +212,96 @@ export class ApiClient {
     }
   }
 
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  ): Promise<Response> {
+    if (typeof AbortController === 'undefined' || timeoutMs <= 0) {
+      return fetch(url, init);
+    }
+    const controller = new AbortController();
+    const outerSignal = init.signal;
+    const onOuterAbort = () => controller.abort();
+    if (outerSignal) {
+      if (outerSignal.aborted) {
+        controller.abort();
+      } else {
+        outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+      if (outerSignal) {
+        outerSignal.removeEventListener('abort', onOuterAbort);
+      }
+    }
+  }
+
   public async refreshAccessToken(): Promise<string | null> {
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
 
     this.refreshPromise = (async () => {
-      try {
-        const refreshUrl = this.buildUrl('/auth/refresh');
+      const refreshUrl = this.buildUrl('/auth/refresh');
+      const isTestRuntime = isTestRuntimeEnv();
 
-        const res = await fetch(refreshUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          credentials: 'include', // Send HttpOnly refresh_token cookie
-          body: JSON.stringify({}),
-        });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await this.fetchWithTimeout(refreshUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            credentials: 'include', // Send HttpOnly refresh_token cookie
+            body: JSON.stringify({}),
+          });
 
-        if (res.ok) {
-          const data = await res.json();
-          const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
+          if (res.ok) {
+            const data = await res.json();
+            const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
 
-          if (newAccess) {
-            this.setToken(newAccess);
-            return newAccess;
+            if (newAccess) {
+              this.setToken(newAccess);
+              return newAccess;
+            }
           }
-        }
 
-        // Token refresh rejected or expired: cleanly terminate session
-        this.setToken(null);
-        this.setRefreshToken(null);
-        if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
-          window.dispatchEvent(new CustomEvent('auth:session-expired'));
+          if (res.status === 401 || res.status === 403) {
+            // Token refresh rejected or expired: cleanly terminate session
+            this.setToken(null);
+            this.setRefreshToken(null);
+            if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+              window.dispatchEvent(new CustomEvent('auth:session-expired'));
+            }
+            return null;
+          }
+
+          if (attempt === 0 && [502, 503, 504].includes(res.status)) {
+            await new Promise((resolve) => setTimeout(resolve, isTestRuntime ? 10 : 1200));
+            continue;
+          }
+
+          this.setToken(null);
+          return null;
+        } catch {
+          if (attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, isTestRuntime ? 10 : 1200));
+            continue;
+          }
+          this.setToken(null);
+          return null;
         }
-        return null;
-      } catch {
-        this.setToken(null);
-        this.setRefreshToken(null);
-        if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
-          window.dispatchEvent(new CustomEvent('auth:session-expired'));
-        }
-        return null;
-      } finally {
-        this.refreshPromise = null;
       }
-    })();
+      return null;
+    })().finally(() => {
+      this.refreshPromise = null;
+    });
 
     return this.refreshPromise;
   }
@@ -309,20 +361,26 @@ export class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    const method = (options.method ?? 'GET').toUpperCase();
+    const isSafeGet = method === 'GET' && !isAuthPath;
+    const coldRetryCount = options._coldStartRetryCount ?? 0;
+    const isTestRuntime = isTestRuntimeEnv();
+
     try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-        credentials: 'include', // for HttpOnly refresh cookie from NestJS backend
-      });
+      const { timeoutMs, _retry, _serializationRetryCount, _coldStartRetryCount, ...fetchInit } = options;
+      const response = await this.fetchWithTimeout(
+        url,
+        {
+          ...fetchInit,
+          headers,
+          credentials: 'include', // for HttpOnly refresh cookie from NestJS backend
+        },
+        timeoutMs,
+      );
 
       if (!response.ok) {
         // Automatic 401 retry interceptor with single-flight refresh
         if (response.status === 401) {
-          const isAuthPath =
-      endpoint.includes('/auth/login') ||
-      endpoint.includes('/auth/refresh') ||
-      endpoint.includes('/auth/logout');
           if (!isAuthPath && !options._retry) {
             const newToken = await this.refreshAccessToken();
             if (newToken) {
@@ -354,11 +412,6 @@ export class ApiClient {
           response.status === 503 &&
           backendCode === 'SERIALIZATION_RETRY_EXHAUSTED';
         if (isSerializationRetry && retryCount < 3) {
-          const isTestRuntime =
-            (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') ||
-            Boolean(
-              (import.meta as unknown as { env?: { VITEST?: unknown } }).env?.VITEST,
-            );
           const baseDelay = isTestRuntime ? 10 : 180 * Math.pow(2, retryCount);
           const jitter = Math.floor(Math.random() * (isTestRuntime ? 10 : 120));
           await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
@@ -367,6 +420,25 @@ export class ApiClient {
             {
               ...options,
               _serializationRetryCount: retryCount + 1,
+            },
+            params,
+          );
+        }
+
+        if (
+          isSafeGet &&
+          !isSerializationRetry &&
+          [502, 503, 504].includes(response.status) &&
+          coldRetryCount < 2
+        ) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, isTestRuntime ? 10 : 1200 * (coldRetryCount + 1)),
+          );
+          return this.request<T>(
+            endpoint,
+            {
+              ...options,
+              _coldStartRetryCount: coldRetryCount + 1,
             },
             params,
           );
@@ -467,7 +539,34 @@ export class ApiClient {
       if (err instanceof ApiError) {
         throw err;
       }
-      throw new ApiError(err?.message || "Internet aloqasi yo'q yoki server javob bermayapti. Iltimos, internetni tekshiring.", 0);
+      if (isSafeGet && coldRetryCount < 2) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, isTestRuntime ? 10 : 1200 * (coldRetryCount + 1)),
+        );
+        return this.request<T>(
+          endpoint,
+          {
+            ...options,
+            _coldStartRetryCount: coldRetryCount + 1,
+          },
+          params,
+        );
+      }
+      if (err?.name === 'AbortError') {
+        throw new ApiError(
+          "Server uyg'onmoqda yoki javob kechikmoqda. Iltimos, biroz kutib qayta urining.",
+          504,
+          undefined,
+          { code: 'REQUEST_TIMEOUT', retryable: isSafeGet },
+        );
+      }
+      throw new ApiError(
+        err?.message ||
+          "Internet aloqasi yo'q yoki server javob bermayapti. Iltimos, internetni tekshiring.",
+        0,
+        undefined,
+        { retryable: isSafeGet },
+      );
     }
   }
 

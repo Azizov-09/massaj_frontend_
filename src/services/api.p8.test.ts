@@ -432,4 +432,66 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
       parentId: "parent-profile-uuid",
     });
   });
+
+  it("retries safe GET on Render cold-start 502/504 without retrying POST mutations or invalidating cookie on 502 refresh", async () => {
+    api.setToken(TEST_VALID_JWT);
+
+    // Safe GET retries on 502/504 cold-start responses and succeeds
+    const getFetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 502, statusText: "", headers: new Headers(), json: async () => { throw new Error("not json"); } })
+      .mockResolvedValueOnce({ ok: false, status: 504, statusText: "Gateway Timeout", headers: new Headers(), json: async () => { throw new Error("not json"); } })
+      .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => ({ status: "ok" }) });
+    globalThis.fetch = getFetch as unknown as typeof fetch;
+    await expect(api.get<{ status: string }>("/health")).resolves.toEqual({ status: "ok" });
+    expect(getFetch).toHaveBeenCalledTimes(3);
+
+    // Financial POST mutation MUST NOT retry on 502/504/timeout
+    const postFetch = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      statusText: "",
+      headers: new Headers(),
+      json: async () => {
+        throw new Error("not json");
+      },
+    });
+    globalThis.fetch = postFetch as unknown as typeof fetch;
+    await expect(
+      api.post("/payments/top-up", {
+        parentId: "p1",
+        amount: 50000,
+        method: "CASH",
+        idempotencyKey: "no-retry-on-502",
+      }),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(postFetch).toHaveBeenCalledTimes(1);
+
+    // Transient 502 on /auth/refresh retries once and does NOT emit auth:session-expired if gateway is down
+    const expiredListener = vi.fn();
+    window.addEventListener("auth:session-expired", expiredListener);
+    try {
+      const refreshRetryFetch = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 502, headers: new Headers(), json: async () => ({}) })
+        .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => ({ accessToken: "recovered-token" }) });
+      globalThis.fetch = refreshRetryFetch as unknown as typeof fetch;
+      await expect(api.refreshAccessToken()).resolves.toBe("recovered-token");
+      expect(refreshRetryFetch).toHaveBeenCalledTimes(2);
+      expect(expiredListener).not.toHaveBeenCalled();
+
+      // Explicit 401 on /auth/refresh terminates session cleanly
+      const rejectedRefreshFetch = vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+        json: async () => ({ message: "Invalid refresh token" }),
+      });
+      globalThis.fetch = rejectedRefreshFetch as unknown as typeof fetch;
+      await expect(api.refreshAccessToken()).resolves.toBeNull();
+      expect(expiredListener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("auth:session-expired", expiredListener);
+    }
+  });
 });

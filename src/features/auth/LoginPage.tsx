@@ -2,7 +2,7 @@
 //  Login Page — Senior Healthcare/Pediatric CRM Split-Screen Authentication
 // ═══════════════════════════════════════════════════════
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -43,6 +43,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [showColdStartHint, setShowColdStartHint] = useState(false);
 
   const {
     register,
@@ -57,16 +58,27 @@ export function LoginPage() {
     },
   });
 
+  useEffect(() => {
+    if (!isSubmitting) return;
+    const timer = setTimeout(() => setShowColdStartHint(true), 3500);
+    return () => clearTimeout(timer);
+  }, [isSubmitting]);
+
   const onSubmit = async (data: LoginForm) => {
     setServerError("");
-    const result = await login(data.phone, data.password);
-    if (result.success) {
-      const userRole = useStore.getState().currentUser?.role;
-      navigate(userRole ? ROLE_REDIRECTS[userRole] ?? "/403" : "/403", {
-        replace: true,
-      });
-    } else {
-      setServerError(result.error ?? "Login yoki parol noto'g'ri");
+    setShowColdStartHint(false);
+    try {
+      const result = await login(data.phone, data.password);
+      if (result.success) {
+        const userRole = useStore.getState().currentUser?.role;
+        navigate(userRole ? ROLE_REDIRECTS[userRole] ?? "/403" : "/403", {
+          replace: true,
+        });
+      } else {
+        setServerError(result.error ?? "Login yoki parol noto'g'ri");
+      }
+    } finally {
+      setShowColdStartHint(false);
     }
   };
 
@@ -379,6 +391,14 @@ export function LoginPage() {
               >
                 {isSubmitting ? "Tizimga ulanmoqda..." : "Kirish"}
               </Button>
+              {isSubmitting && showColdStartHint && (
+                <p
+                  role="status"
+                  className="text-center text-xs text-charcoal-500 leading-relaxed"
+                >
+                  Server uyqu rejimidan uyg‘onmoqda, iltimos biroz kuting (30–50 soniya)...
+                </p>
+              )}
             </form>
           </motion.div>
 

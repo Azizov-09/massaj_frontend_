@@ -52,9 +52,9 @@ the documented non-secret contract as process variables without editing `.env`.
 
 Vite outputs static deployment assets to `dist/`. Source tests, test fixtures,
 audit reports and local logs are outside the production bundle. Publish only
-that output; public assets are copied intentionally. Keep the committed
-`vercel.json`: `/api` and every descendant return **503** before static/SPA
-routing until a real backend HTTPS origin and certificate have been verified.
+that output; public assets are copied intentionally. In production, `vercel.json`
+proxies `/api/:path*` over HTTPS to `https://massaj-backend-1.onrender.com/api/:path*`
+with `no-store` cache headers while excluding `/api` from SPA `index.html` fallback.
 
 Production remains **BLOCKED** by Zod's open high advisory, unverified backend
 HTTPS, outstanding browser acceptance and backup/restore rehearsal.
