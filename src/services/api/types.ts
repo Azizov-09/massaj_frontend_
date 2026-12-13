@@ -95,11 +95,12 @@ export interface UpdateServiceDto {
 export interface CreateAssessmentDto {
   childId: string;
   specialistId?: string;
-  movement?: string | number | null;
-  coordination?: string | number | null;
-  flexibility?: string | number | null;
-  activityTolerance?: string | number | null;
-  sessionResponse?: string | number | null;
+  // Legacy observation fields are text; numeric ratings use the *Score fields.
+  movement?: string;
+  coordination?: string;
+  flexibility?: string;
+  activityTolerance?: string;
+  sessionResponse?: string;
   movementScore?: number | null;
   coordinationScore?: number | null;
   flexibilityScore?: number | null;

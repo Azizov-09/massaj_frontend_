@@ -99,7 +99,7 @@ function resolveDefaultBaseUrl(): string {
     typeof window.document !== 'undefined' &&
     Boolean(window.location?.origin);
 
-  // HTTPS pages use an HTTPS API or the same-origin /api/v1 path proxied by Vercel to Render over HTTPS.
+  // Production uses the same-origin API proxy so HttpOnly session cookies stay first-party.
   if (isBrowser && window.location.protocol === 'https:') {
     if (envUrl && envUrl.startsWith('https://')) {
       return envUrl;
@@ -145,6 +145,8 @@ export class ApiClient {
   private token: string | null = null;
   private baseUrl: string;
   private refreshPromise: Promise<string | null> | null = null;
+  private sessionVersion = 0;
+  private refreshAllowed = true;
 
   constructor(baseUrl: string = BASE_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -164,7 +166,9 @@ export class ApiClient {
   }
 
   public setToken(token: string | null) {
+    this.sessionVersion += 1;
     this.token = token;
+    this.refreshAllowed = true;
     if (!token) {
       this.purgeLegacyTokenStorage();
     }
@@ -172,6 +176,23 @@ export class ApiClient {
 
   public getToken(): string | null {
     return this.token;
+  }
+
+  public getSessionVersion(): number {
+    return this.sessionVersion;
+  }
+
+  public invalidateSession(): void {
+    this.sessionVersion += 1;
+    this.token = null;
+    this.refreshAllowed = false;
+    this.purgeLegacyTokenStorage();
+  }
+
+  public async waitForPendingRefresh(): Promise<void> {
+    // Logout/login must wait for cookie rotation to settle, even when the
+    // refresh response was lost. Its error must not prevent cookie revocation.
+    await this.refreshPromise?.catch(() => undefined);
   }
 
   public setInMemoryRefreshToken(_token: string | null) {
@@ -242,63 +263,66 @@ export class ApiClient {
   }
 
   public async refreshAccessToken(): Promise<string | null> {
+    if (!this.refreshAllowed) return null;
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
 
+    const sessionVersion = this.sessionVersion;
     this.refreshPromise = (async () => {
       const refreshUrl = this.buildUrl('/auth/refresh');
-      const isTestRuntime = isTestRuntimeEnv();
+      try {
+        // Refresh rotates a credential. A gateway/network failure cannot prove
+        // that rotation did not commit, so never replay this POST automatically.
+        const res = await this.fetchWithTimeout(refreshUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          credentials: 'include', // Send HttpOnly refresh_token cookie
+          body: JSON.stringify({}),
+        });
 
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const res = await this.fetchWithTimeout(refreshUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-            credentials: 'include', // Send HttpOnly refresh_token cookie
-            body: JSON.stringify({}),
-          });
+        // A late refresh must never resurrect logout or replace another login.
+        if (this.sessionVersion !== sessionVersion) return null;
 
-          if (res.ok) {
-            const data = await res.json();
-            const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
-
-            if (newAccess) {
-              this.setToken(newAccess);
-              return newAccess;
-            }
+        if (res.ok) {
+          const data = await res.json();
+          if (this.sessionVersion !== sessionVersion) return null;
+          const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
+          if (typeof newAccess === 'string' && newAccess) {
+            this.token = newAccess;
+            return newAccess;
           }
+          throw new ApiError("Sessiya javobi serverdan tasdiqlanmadi. Qayta tizimga kiring.", 502, undefined, { code: 'INVALID_REFRESH_RESPONSE' });
+        }
 
-          if (res.status === 401 || res.status === 403) {
-            // Token refresh rejected or expired: cleanly terminate session
-            this.setToken(null);
-            this.setRefreshToken(null);
-            if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
-              window.dispatchEvent(new CustomEvent('auth:session-expired'));
-            }
-            return null;
+        if (res.status === 401 || res.status === 403) {
+          // Token refresh rejected or expired: cleanly terminate session.
+          this.token = null;
+          this.refreshAllowed = false;
+          this.setRefreshToken(null);
+          if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+            window.dispatchEvent(new CustomEvent('auth:session-expired'));
           }
-
-          if (attempt === 0 && [502, 503, 504].includes(res.status)) {
-            await new Promise((resolve) => setTimeout(resolve, isTestRuntime ? 10 : 1200));
-            continue;
-          }
-
-          this.setToken(null);
-          return null;
-        } catch {
-          if (attempt === 0) {
-            await new Promise((resolve) => setTimeout(resolve, isTestRuntime ? 10 : 1200));
-            continue;
-          }
-          this.setToken(null);
           return null;
         }
+
+        throw new ApiError("Sessiyani tekshirib bo'lmadi. Birozdan so'ng qayta tekshiring yoki tizimga qayta kiring.", res.status, undefined, { code: 'REFRESH_UNAVAILABLE' });
+      } catch (error) {
+        if (this.sessionVersion !== sessionVersion) return null;
+        if (error instanceof ApiError) throw error;
+        const timedOut = Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'AbortError');
+        throw new ApiError(
+          timedOut
+            ? "Sessiyani tekshirish vaqti tugadi. Qayta tekshiring yoki tizimga qayta kiring."
+            : "Sessiyani tekshirishda ulanish uzildi. Internetni tekshirib qayta urining.",
+          timedOut ? 504 : 0,
+          undefined,
+          { code: timedOut ? 'REFRESH_TIMEOUT' : 'REFRESH_NETWORK_ERROR' },
+        );
       }
-      return null;
     })().finally(() => {
       this.refreshPromise = null;
     });
@@ -335,6 +359,7 @@ export class ApiClient {
     options: RequestOptions = {},
     params?: Record<string, any>
   ): Promise<T> {
+    const sessionVersion = this.sessionVersion;
     const isAuthPath =
       endpoint.includes('/auth/login') ||
       endpoint.includes('/auth/refresh') ||
@@ -342,11 +367,12 @@ export class ApiClient {
 
     // Proactively verify token expiration BEFORE firing protected request
     let token = this.getToken();
-    if (!isAuthPath && (!token || this.isTokenExpired(token))) {
-      const refreshed = await this.refreshAccessToken();
-      if (refreshed) {
-        token = refreshed;
-      }
+    if (!isAuthPath && !options._retry && (!token || this.isTokenExpired(token))) {
+      await this.refreshAccessToken();
+      token = this.getToken();
+    }
+    if (this.sessionVersion !== sessionVersion) {
+      throw new ApiError("Sessiya o'zgardi. Sahifani yangilab qayta urining.", 401, undefined, { code: 'SESSION_CHANGED' });
     }
 
     const url = this.buildUrl(endpoint, params);
@@ -378,11 +404,23 @@ export class ApiClient {
         timeoutMs,
       );
 
+      if (this.sessionVersion !== sessionVersion) {
+        throw new ApiError("Sessiya o'zgardi. Natijani qayta yuklab tekshiring.", 401, undefined, { code: 'SESSION_CHANGED' });
+      }
+
       if (!response.ok) {
         // Automatic 401 retry interceptor with single-flight refresh
         if (response.status === 401) {
           if (!isAuthPath && !options._retry) {
-            const newToken = await this.refreshAccessToken();
+            // Another request may already have rotated the token while this
+            // response was in flight; reuse it instead of rotating twice.
+            const currentToken = this.getToken();
+            const newToken = currentToken && currentToken !== token
+              ? currentToken
+              : await this.refreshAccessToken();
+            if (this.sessionVersion !== sessionVersion) {
+              throw new ApiError("Sessiya o'zgardi. Qayta tizimga kiring.", 401, undefined, { code: 'SESSION_CHANGED' });
+            }
             if (newToken) {
               return this.request<T>(endpoint, { ...options, _retry: true }, params);
             }
@@ -394,6 +432,9 @@ export class ApiClient {
           errData = await response.json();
         } catch {
           errData = { message: response.statusText };
+        }
+        if (this.sessionVersion !== sessionVersion) {
+          throw new ApiError("Sessiya o'zgardi. Qayta tizimga kiring.", 401, undefined, { code: 'SESSION_CHANGED' });
         }
 
         const headerRequestId =
@@ -415,6 +456,9 @@ export class ApiClient {
           const baseDelay = isTestRuntime ? 10 : 180 * Math.pow(2, retryCount);
           const jitter = Math.floor(Math.random() * (isTestRuntime ? 10 : 120));
           await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
+          if (this.sessionVersion !== sessionVersion) {
+            throw new ApiError("Sessiya o'zgardi. Natijani qayta yuklab tekshiring.", 401, undefined, { code: 'SESSION_CHANGED' });
+          }
           return this.request<T>(
             endpoint,
             {
@@ -434,6 +478,9 @@ export class ApiClient {
           await new Promise((resolve) =>
             setTimeout(resolve, isTestRuntime ? 10 : 1200 * (coldRetryCount + 1)),
           );
+          if (this.sessionVersion !== sessionVersion) {
+            throw new ApiError("Sessiya o'zgardi. Natijani qayta yuklab tekshiring.", 401, undefined, { code: 'SESSION_CHANGED' });
+          }
           return this.request<T>(
             endpoint,
             {
@@ -446,7 +493,9 @@ export class ApiClient {
 
         const friendlyErrors: Record<number, string> = {
           400: "Kiritilgan ma'lumotlar noto'g'ri. Iltimos, tekshirib qaytadan kiriting.",
-          401: "Telefon raqami yoki parol noto'g'ri.",
+          401: endpoint.includes('/auth/login')
+            ? "Telefon raqami yoki parol noto'g'ri."
+            : "Sessiya tugagan. Qayta tizimga kiring.",
           403: "Kirish taqiqlangan. Sizda bu amalni bajarish uchun ruxsat yo'q.",
           404: "So'ralgan ma'lumot yoki sahifa topilmadi.",
           405: "Server so'rovni qabul qilmadi. Iltimos, sahifani yangilang.",
@@ -514,6 +563,10 @@ export class ApiClient {
           errorMessage = "Parol kamida 6 ta belgidan iborat bo'lishi kerak.";
         } else if (lower.includes('rate limit') || lower.includes('throttl') || lower.includes('too many requests')) {
           errorMessage = "Juda ko'p urinish qilindi. Iltimos, 1 daqiqa kuting.";
+        } else if (response.status === 401) {
+          errorMessage = friendlyErrors[401];
+        } else if (['forbidden', 'forbidden resource', 'bad request', 'not found', 'internal server error', 'bad gateway', 'service unavailable'].includes(lower.trim()) && friendlyErrors[response.status]) {
+          errorMessage = friendlyErrors[response.status];
         } else if (rawMsg && rawMsg.trim().length > 0) {
           errorMessage = rawMsg;
         } else if (friendlyErrors[response.status]) {
@@ -534,15 +587,21 @@ export class ApiClient {
       }
 
       const json = await response.json();
+      if (this.sessionVersion !== sessionVersion) {
+        throw new ApiError("Sessiya o'zgardi. Natijani qayta yuklab tekshiring.", 401, undefined, { code: 'SESSION_CHANGED' });
+      }
       return json as T;
     } catch (err: any) {
       if (err instanceof ApiError) {
         throw err;
       }
-      if (isSafeGet && coldRetryCount < 2) {
+      if (isSafeGet && !options.signal?.aborted && coldRetryCount < 2) {
         await new Promise((resolve) =>
           setTimeout(resolve, isTestRuntime ? 10 : 1200 * (coldRetryCount + 1)),
         );
+        if (this.sessionVersion !== sessionVersion) {
+          throw new ApiError("Sessiya o'zgardi. Natijani qayta yuklab tekshiring.", 401, undefined, { code: 'SESSION_CHANGED' });
+        }
         return this.request<T>(
           endpoint,
           {
@@ -554,15 +613,16 @@ export class ApiClient {
       }
       if (err?.name === 'AbortError') {
         throw new ApiError(
-          "Server uyg'onmoqda yoki javob kechikmoqda. Iltimos, biroz kutib qayta urining.",
-          504,
+          options.signal?.aborted
+            ? "So'rov bekor qilindi."
+            : "Server javobi kechikmoqda. Iltimos, biroz kutib qayta urining.",
+          options.signal?.aborted ? 0 : 504,
           undefined,
-          { code: 'REQUEST_TIMEOUT', retryable: isSafeGet },
+          { code: options.signal?.aborted ? 'REQUEST_ABORTED' : 'REQUEST_TIMEOUT', retryable: isSafeGet && !options.signal?.aborted },
         );
       }
       throw new ApiError(
-        err?.message ||
-          "Internet aloqasi yo'q yoki server javob bermayapti. Iltimos, internetni tekshiring.",
+        "Internet aloqasi yo'q yoki server javob bermayapti. Iltimos, internetni tekshiring.",
         0,
         undefined,
         { retryable: isSafeGet },

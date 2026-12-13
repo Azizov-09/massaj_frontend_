@@ -12,33 +12,46 @@ export function DebtorsPage() {
   const parents = useStore((s) => s.parents);
   const children = useStore((s) => s.children);
   const accounts = useStore((s) => s.parentAccounts);
-  const error = useStore((s) => s.accountsError);
+  const accountsError = useStore((s) => s.accountsError);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [serverDebtors, setServerDebtors] = useState<DebtorSummary[] | null>(
-    null,
-  );
-  const [meta, setMeta] = useState<PaginationMeta | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    key: string;
+    items: DebtorSummary[];
+    meta: PaginationMeta | null;
+    error: string | null;
+  } | null>(null);
   const isParent = user?.role === "PARENT";
   const parentKey = user?.parentId || user?.id;
+  const requestKey = `${user?.id}:${user?.role}:${page}:${attempt}`;
+  const currentResult = result?.key === requestKey ? result : null;
+  const loading = !isParent && Boolean(user) && !currentResult;
+  const error = isParent ? accountsError : currentResult?.error;
+  const meta = currentResult?.meta;
 
   useEffect(() => {
     let alive = true;
-    if (isParent || !user || !api.getToken()) return;
+    if (isParent || !user) return;
     api.finance
       .getDebtorsPage({ page, limit: 50 })
       .then((res) => {
         if (!alive) return;
-        setServerDebtors(res.items);
-        setMeta(res.meta);
+        setResult({ key: requestKey, items: res.items, meta: res.meta, error: null });
       })
-      .catch(() => {
-        /* Fallback cleanly to store parentAccounts when test fixtures lack HTTP mock. */
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setResult({
+          key: requestKey,
+          items: [],
+          meta: null,
+          error: err instanceof Error ? err.message : "Qarzdorlar yuklanmadi. Qayta urinib ko‘ring.",
+        });
       });
     return () => {
       alive = false;
     };
-  }, [isParent, user, page]);
+  }, [isParent, user, page, requestKey]);
 
   const storeEntries = isParent && user ? [user] : parents;
   const fallbackRows: DebtorSummary[] = storeEntries
@@ -76,18 +89,15 @@ export function DebtorsPage() {
     .sort((a, b) => b.debt - a.debt);
 
   const activeRows =
-    !isParent && serverDebtors !== null
-      ? serverDebtors.filter((d) =>
+    !isParent
+      ? (currentResult?.items ?? []).filter((d) =>
           `${d.parent.fullName} ${d.parent.phone} ${d.children.map((c) => c.fullName).join(" ")}`
             .toLowerCase()
             .includes(search.toLowerCase()),
         )
       : fallbackRows;
 
-  const missing =
-    !isParent && serverDebtors !== null
-      ? false
-      : storeEntries.some((p) => !accounts[isParent ? parentKey! : p.id]);
+  const missing = isParent && !accounts[parentKey!];
 
   return (
     <div className="p-4 lg:p-6 max-w-5xl mx-auto space-y-5">
@@ -98,10 +108,12 @@ export function DebtorsPage() {
         Har bir ota-ona uchun bitta umumiy oila hisobi (farzandlar kesimida birlashtirilgan). Balansni to‘ldirish avval qarzni qoplaydi.
       </p>
       {(error || missing) && (
-        <p role="alert" className="rounded-xl p-4 bg-amber-50 text-amber-900">
-          {error || "Ayrim oila hisoblari hali serverdan tasdiqlanmagan."}
-        </p>
+        <div role="alert" className="rounded-xl p-4 bg-amber-50 text-amber-900 space-y-3">
+          <p>{error || "Ayrim oila hisoblari hali serverdan tasdiqlanmagan."}</p>
+          {!isParent && <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>Qayta urinish</Button>}
+        </div>
       )}
+      {loading && <p role="status" className="rounded-xl p-4 bg-white border">Qarzdorlar yuklanmoqda...</p>}
       <Input
         label="Ism yoki telefon bo‘yicha qidirish"
         type="search"
@@ -166,7 +178,7 @@ export function DebtorsPage() {
           </Button>
         </div>
       )}
-      {!activeRows.length && !error && !missing && (
+      {!activeRows.length && !loading && !error && !missing && (
         <p className="rounded-xl p-6 bg-white border">
           {search ? "Qidiruvga mos qarzdor topilmadi." : "Qarzdorlik yo‘q."}
         </p>

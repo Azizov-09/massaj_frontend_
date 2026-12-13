@@ -4,7 +4,7 @@
 import { Navigate, useLocation, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ShieldAlert, Home, ArrowLeft } from 'lucide-react';
-import { useAuth } from '@/store';
+import { useAuth, useStore } from '@/store';
 import { ROLE_REDIRECTS } from './guards.constants';
 import type { UserRole } from '@/types';
 
@@ -15,9 +15,38 @@ interface ProtectedRouteProps {
   allowedRoles?: UserRole[];
 }
 
+function SessionRestoration() {
+  const dataError = useStore((state) => state.dataError);
+  const isLoading = useStore((state) => state.isLoadingData);
+  const fetchInitialData = useStore((state) => state.fetchInitialData);
+  const logout = useStore((state) => state.logout);
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-warm-100 p-6">
+      <div className="text-center max-w-sm space-y-4">
+        <p role={dataError ? 'alert' : 'status'} className="text-sm text-charcoal-700">
+          {dataError || 'Sessiya xavfsizligi tekshirilmoqda…'}
+        </p>
+        {dataError && (
+          <div className="flex flex-wrap justify-center gap-3">
+            <button type="button" disabled={isLoading} onClick={() => void fetchInitialData()} className="min-h-11 px-4 rounded-[10px] bg-brand-500 text-white text-sm disabled:opacity-50">
+              Qayta tekshirish
+            </button>
+            <button type="button" onClick={logout} className="min-h-11 px-4 rounded-[10px] border border-warm-300 text-charcoal-700 text-sm">
+              Qayta tizimga kirish
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
-  const { currentUser, isAuthenticated } = useAuth();
+  const { currentUser, isAuthenticated, isRestoringSession } = useAuth();
   const location = useLocation();
+
+  if (isAuthenticated && isRestoringSession) return <SessionRestoration />;
 
   if (!isAuthenticated || !currentUser) {
     return <Navigate to="/login" state={{ from: location }} replace />;
@@ -33,7 +62,8 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
 // ─── Role Redirect ────────────────────────────────────────
 
 export function RoleRedirect() {
-  const { currentUser, isAuthenticated } = useAuth();
+  const { currentUser, isAuthenticated, isRestoringSession } = useAuth();
+  if (isAuthenticated && isRestoringSession) return <SessionRestoration />;
   if (!isAuthenticated || !currentUser) return <Navigate to="/login" replace />;
   return <Navigate to={ROLE_REDIRECTS[currentUser.role]} replace />;
 }

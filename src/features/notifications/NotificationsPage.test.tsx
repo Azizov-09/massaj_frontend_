@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { NotificationsPage } from './NotificationsPage';
@@ -60,6 +60,8 @@ describe('NotificationsPage Component', () => {
         createdAt: '2026-01-01T00:00:00Z',
       },
       notifications: mockNotifications,
+      notificationsUnreadCount: null,
+      toasts: [],
     });
   });
 
@@ -133,7 +135,7 @@ describe('NotificationsPage Component', () => {
     expect(screen.queryByText('Yangi uchrashuv')).not.toBeInTheDocument();
   });
 
-  it('toggles read and unread status for a notification', () => {
+  it('toggles read and unread status after server confirmation', async () => {
     render(
       <MemoryRouter>
         <NotificationsPage />
@@ -144,11 +146,10 @@ describe('NotificationsPage Component', () => {
     const unreadButton = screen.getAllByRole('button', { name: "O'qilgan deb belgilash" })[0];
     fireEvent.click(unreadButton);
 
-    const updated = useStore.getState().notifications.find(n => n.id === 'notif-t1');
-    expect(updated?.isRead).toBe(true);
+    await waitFor(() => expect(useStore.getState().notifications.find(n => n.id === 'notif-t1')?.isRead).toBe(true));
   });
 
-  it('marks all notifications as read when clicking mark all button', () => {
+  it('marks all notifications as read when clicking mark all button', async () => {
     render(
       <MemoryRouter>
         <NotificationsPage />
@@ -158,11 +159,10 @@ describe('NotificationsPage Component', () => {
     const markAllBtn = screen.getByRole('button', { name: /Barchasini o‘qilgan deb belgilash/i });
     fireEvent.click(markAllBtn);
 
-    const allRead = useStore.getState().notifications.every(n => n.isRead);
-    expect(allRead).toBe(true);
+    await waitFor(() => expect(useStore.getState().notifications.every(n => n.isRead)).toBe(true));
   });
 
-  it('marks notifications with diverse userIds (spec, parent) as read when admin clicks mark all', () => {
+  it('marks notifications with diverse userIds (spec, parent) as read when admin clicks mark all', async () => {
     useStore.setState({
       notifications: [
         {
@@ -195,15 +195,54 @@ describe('NotificationsPage Component', () => {
     const markAllBtn = screen.getByRole('button', { name: /Barchasini o‘qilgan deb belgilash/i });
     fireEvent.click(markAllBtn);
 
-    const state = useStore.getState();
-    expect(state.notifications.every(n => n.isRead)).toBe(true);
+    await waitFor(() => expect(useStore.getState().notifications.every(n => n.isRead)).toBe(true));
+  });
+
+  it('waits for server confirmation and prevents duplicate mark-all submissions', async () => {
+    let confirm!: () => void;
+    const request = vi.spyOn(api.platform, 'markAllNotificationsRead').mockImplementation(() => new Promise<void>((resolve) => { confirm = resolve; }));
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>);
+    const button = screen.getByRole('button', { name: /Barchasini o‘qilgan deb belgilash/i });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+    expect(useStore.getState().notifications.some(n => !n.isRead)).toBe(true);
+    expect(useStore.getState().toasts.some(toast => toast.type === 'success')).toBe(false);
+
+    confirm();
+    await waitFor(() => expect(useStore.getState().notifications.every(n => n.isRead)).toBe(true));
+    expect(useStore.getState().toasts.some(toast => toast.title === "Barcha bildirishnomalar o'qildi")).toBe(true);
+  });
+
+  it('preserves unread state and reports an error when the backend rejects mark-all', async () => {
+    vi.spyOn(api.platform, 'markAllNotificationsRead').mockRejectedValue(new Error("Serverga ulanib bo'lmadi"));
+    render(<MemoryRouter><NotificationsPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /Barchasini o‘qilgan deb belgilash/i }));
+
+    await waitFor(() => expect(useStore.getState().toasts.some(toast => toast.type === 'error')).toBe(true));
+    expect(useStore.getState().notifications.filter(n => !n.isRead)).toHaveLength(2);
+    expect(useStore.getState().toasts.some(toast => toast.type === 'success')).toBe(false);
+  });
+
+  it('does not apply an old mark-all result to another authenticated account', async () => {
+    let confirm!: () => void;
+    vi.spyOn(api.platform, 'markAllNotificationsRead').mockImplementation(() => new Promise<void>((resolve) => { confirm = resolve; }));
+    const pending = useStore.getState().markAllNotificationsRead('admin-1', 'SUPER_ADMIN');
+    api.invalidateSession();
+    useStore.setState({ currentUser: parent, notifications: [{ ...mockNotifications[0], userId: parent.id }] });
+    confirm();
+
+    await expect(pending).resolves.toBe(false);
+    expect(useStore.getState().notifications[0].isRead).toBe(false);
+    expect(useStore.getState().toasts).toHaveLength(0);
   });
 
   it.each([
     { type: 'payment' as const, relatedEntity: { type: 'payment' as const, id: 'payment' }, label: "To'lovlarga o'tish", destination: '/dashboard/super-admin/cash?tab=transactions' },
     { type: 'payment' as const, relatedEntity: undefined, label: "Moliya bo'limiga", destination: '/dashboard/super-admin/cash?tab=transactions' },
     { type: 'assessment' as const, relatedEntity: undefined, label: "Baholashga o'tish", destination: '/dashboard/super-admin/children?section=assessments' },
-  ])('opens the current owner workspace for $type notifications', ({ type, relatedEntity, label, destination }) => {
+  ])('opens the current owner workspace for $type notifications', async ({ type, relatedEntity, label, destination }) => {
     useStore.setState({
       currentUser: owner,
       notifications: [{
@@ -217,7 +256,7 @@ describe('NotificationsPage Component', () => {
     fireEvent.click(screen.getByRole('button', { name: label }));
 
     expect(screen.getByTestId('current-location')).toHaveTextContent(destination);
-    expect(useStore.getState().notifications[0].isRead).toBe(true);
+    await waitFor(() => expect(useStore.getState().notifications[0].isRead).toBe(true));
   });
 
   it('opens children for a parent schedule notification', () => {

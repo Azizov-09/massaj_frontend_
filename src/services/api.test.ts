@@ -22,7 +22,8 @@ describe('API Client Layer Tests', () => {
   });
 
   it('sends authorization header when token is present', async () => {
-    api.setToken('mock-secret-token');
+    const validTestToken = `header.${btoa(JSON.stringify({ sub: 'test-user', exp: 4102444800 }))}.signature`;
+    api.setToken(validTestToken);
 
     const fakeFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -38,7 +39,7 @@ describe('API Client Layer Tests', () => {
       `${api.getBaseUrl()}/health`,
       expect.objectContaining({
         headers: expect.objectContaining({
-          Authorization: 'Bearer mock-secret-token',
+          Authorization: `Bearer ${validTestToken}`,
         }),
       })
     );

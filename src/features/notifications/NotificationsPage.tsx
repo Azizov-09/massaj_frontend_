@@ -2,7 +2,7 @@
 // Notifications Page — Modernized Senior Grade Notifications Center
 // ═══════════════════════════════════════════════════════
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell, BellRing, CheckCheck, CreditCard,
@@ -133,6 +133,8 @@ export function NotificationsPage() {
   const [readFilter, setReadFilter] = useState<ReadStatusFilter>('ALL');
   const [sortOrder, setSortOrder] = useState<SortOrder>('NEWEST');
   const [loadingMore, setLoadingMore] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
+  const markAllPending = useRef(false);
 
   const authUserId = currentUser?.authUserId || currentUser?.id;
 
@@ -297,13 +299,22 @@ export function NotificationsPage() {
     return null;
   };
 
-  const handleMarkAll = () => {
-    markAll(authUserId, currentUser?.role);
-    addToast({
-      type: 'success',
-      title: "Barcha bildirishnomalar o'qildi",
-      description: `${unreadTotal} ta yangi bildirishnoma o'qilgan deb belgilandi`,
-    });
+  const handleMarkAll = async () => {
+    if (markAllPending.current) return;
+    markAllPending.current = true;
+    setMarkingAll(true);
+    try {
+      if (await markAll(authUserId, currentUser?.role)) {
+        addToast({
+          type: 'success',
+          title: "Barcha bildirishnomalar o'qildi",
+          description: `${unreadTotal} ta yangi bildirishnoma o'qilgan deb belgilandi`,
+        });
+      }
+    } finally {
+      markAllPending.current = false;
+      setMarkingAll(false);
+    }
   };
 
   const handleNavigateToEntity = (notif: Notification) => {
@@ -341,6 +352,7 @@ export function NotificationsPage() {
               size="sm"
               leftIcon={<CheckCheck className="w-4 h-4 text-emerald-600" />}
               onClick={handleMarkAll}
+              loading={markingAll}
               className="w-full sm:w-auto font-semibold shadow-xs cursor-pointer hover:bg-warm-50"
             >
               Barchasini o‘qilgan deb belgilash

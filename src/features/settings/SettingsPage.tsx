@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/primitives";
 export function SettingsPage() {
   const saved = useStore((s) => s.clinicSettings);
   const update = useStore((s) => s.updateClinicSettings);
-  const [data, setData] = useState(saved);
+  const [draft, setData] = useState<typeof saved | null>(null);
+  const data = draft ?? saved;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (

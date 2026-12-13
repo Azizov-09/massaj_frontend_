@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "@/store";
-import { api } from "@/services/api";
+import { api, formatApiErrorMessage } from "@/services/api";
+import { Button } from "@/components/ui/Button";
 import { formatCurrency, getCenterDateString } from "@/utils";
 import type { DashboardAnalytics } from "@/types";
 
@@ -10,10 +11,14 @@ export function SuperAdminDashboard() {
   const children = useStore((s) => s.children);
   const parents = useStore((s) => s.parents);
   const appointments = useStore((s) => s.appointments);
-  const payments = useStore((s) => s.payments);
   const accounts = useStore((s) => s.parentAccounts);
   const accountsError = useStore((s) => s.accountsError);
-  const [dashboard, setDashboard] = useState<DashboardAnalytics | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState<{ key: string; data: DashboardAnalytics | null; error: string } | null>(null);
+  const queryKey = `${user?.authUserId || user?.id || ""}:${retry}`;
+  const result = query?.key === queryKey ? query : null;
+  const dashboard = result?.data;
+  const loading = !result && Boolean(api.getToken()) && (user?.role === "SUPER_ADMIN" || user?.role === "ADMIN");
 
   useEffect(() => {
     let alive = true;
@@ -23,15 +28,15 @@ export function SuperAdminDashboard() {
     api.analytics
       .getDashboard()
       .then((data) => {
-        if (alive && data) setDashboard(data);
+        if (alive) setQuery({ key: queryKey, data, error: "" });
       })
-      .catch(() => {
-        /* Fallback to confirmed local store metrics without fabricating debt totals. */
+      .catch((error: unknown) => {
+        if (alive) setQuery({ key: queryKey, data: null, error: formatApiErrorMessage(error) || "Bosh sahifa ko‘rsatkichlari yuklanmadi. Qayta urinib ko‘ring." });
       });
     return () => {
       alive = false;
     };
-  }, [user?.role]);
+  }, [user?.role, queryKey]);
 
   const today = dashboard?.localToday || getCenterDateString();
   const schedule = appointments
@@ -52,22 +57,14 @@ export function SuperAdminDashboard() {
     : api.workflow.enabled
       ? String(schedule.length)
       : "Ulanmagan";
-  const todayReceiptsValue = formatCurrency(
-    dashboard?.todayReceipts ??
-      payments
-        .filter((p) => p.date.slice(0, 10) === today)
-        .reduce((sum, p) => sum + p.amount, 0),
-  );
+  const unconfirmed = loading ? "Yuklanmoqda…" : "Tasdiqlanmagan";
+  const todayReceiptsValue = dashboard ? formatCurrency(dashboard.todayReceipts) : unconfirmed;
   const netPerformedFeesValue = dashboard
     ? formatCurrency(dashboard.netPerformedServiceFees)
-    : "Yuklanmagan";
+    : unconfirmed;
   const familyDebtValue = dashboard
     ? formatCurrency(dashboard.familyDebt)
-    : accountsReady
-      ? formatCurrency(
-          debtors.reduce((sum, p) => sum + accounts[p.id].debt, 0),
-        )
-      : "Tasdiqlanmagan";
+    : unconfirmed;
 
   const stats: Array<[string, string, string?]> = [
     ["Faol bolalar", String(activeChildrenCount)],
@@ -123,6 +120,13 @@ export function SuperAdminDashboard() {
           </Link>
         </div>
       </div>
+      {loading && <p role="status">Bosh sahifa ko‘rsatkichlari yuklanmoqda…</p>}
+      {result?.error && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 space-y-2">
+          <p>{result.error}</p>
+          <Button variant="secondary" onClick={() => setRetry((value) => value + 1)}>Qayta urinish</Button>
+        </div>
+      )}
       {!api.workflow.enabled && (
         <p
           role="status"

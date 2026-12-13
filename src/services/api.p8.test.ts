@@ -433,7 +433,7 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
     });
   });
 
-  it("retries safe GET on Render cold-start 502/504 without retrying POST mutations or invalidating cookie on 502 refresh", async () => {
+  it("retries safe GET on gateway errors without replaying POST mutations or refresh rotation", async () => {
     api.setToken(TEST_VALID_JWT);
 
     // Safe GET retries on 502/504 cold-start responses and succeeds
@@ -467,7 +467,8 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
     ).rejects.toMatchObject({ status: 502 });
     expect(postFetch).toHaveBeenCalledTimes(1);
 
-    // Transient 502 on /auth/refresh retries once and does NOT emit auth:session-expired if gateway is down
+    // A lost refresh response may already have rotated its cookie: never replay
+    // automatically, and do not report a transient gateway error as expiry.
     const expiredListener = vi.fn();
     window.addEventListener("auth:session-expired", expiredListener);
     try {
@@ -476,9 +477,13 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
         .mockResolvedValueOnce({ ok: false, status: 502, headers: new Headers(), json: async () => ({}) })
         .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => ({ accessToken: "recovered-token" }) });
       globalThis.fetch = refreshRetryFetch as unknown as typeof fetch;
+      await expect(api.refreshAccessToken()).rejects.toMatchObject({ status: 502, code: "REFRESH_UNAVAILABLE" });
+      expect(refreshRetryFetch).toHaveBeenCalledTimes(1);
+      expect(expiredListener).not.toHaveBeenCalled();
+
+      // A later, explicit user retry is a separate attempt.
       await expect(api.refreshAccessToken()).resolves.toBe("recovered-token");
       expect(refreshRetryFetch).toHaveBeenCalledTimes(2);
-      expect(expiredListener).not.toHaveBeenCalled();
 
       // Explicit 401 on /auth/refresh terminates session cleanly
       const rejectedRefreshFetch = vi.fn().mockResolvedValueOnce({

@@ -11,18 +11,8 @@ const releaseRoutes = {
 
 /** Build-time gate; local development and unit tests do not require release env. */
 export function validateReleaseConfig(env: Record<string, string | undefined>): void {
-  const apiUrl = env.VITE_API_URL;
-  if (apiUrl !== '/api/v1') {
-    let url: URL;
-    try {
-      url = new URL(apiUrl ?? '');
-    } catch {
-      throw new Error('Release requires VITE_API_URL=/api/v1 or an approved HTTPS API URL.');
-    }
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-        !/^\/api\/v1\/?$/.test(url.pathname)) {
-      throw new Error('Release VITE_API_URL must use HTTPS and the /api/v1 base path.');
-    }
+  if (env.VITE_API_URL !== '/api/v1') {
+    throw new Error('Release requires VITE_API_URL=/api/v1 through the same-origin HTTPS proxy.');
   }
 
   let contract: Record<string, unknown>;

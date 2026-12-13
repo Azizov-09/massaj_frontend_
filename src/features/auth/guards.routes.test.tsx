@@ -52,6 +52,7 @@ describe("Workspace access and recovery", () => {
     useStore.setState({
       currentUser: null,
       isAuthenticated: false,
+      isRestoringSession: false,
       login: originalLogin,
     });
   });
@@ -61,6 +62,7 @@ describe("Workspace access and recovery", () => {
     useStore.setState({
       currentUser: null,
       isAuthenticated: false,
+      isRestoringSession: false,
       login: originalLogin,
     });
   });
@@ -82,6 +84,23 @@ describe("Workspace access and recovery", () => {
     expect(screen.getByText("Login destination")).toBeInTheDocument();
     expect(screen.getByText("/owner")).toBeInTheDocument();
     expect(screen.queryByText("Owner workspace")).not.toBeInTheDocument();
+  });
+
+  it.each(['/owner', '/'])('does not expose a persisted workspace before session verification at %s', (path) => {
+    useStore.setState({ currentUser: owner, isAuthenticated: true, isRestoringSession: true, dataError: null });
+    renderGuard(path);
+    expect(screen.getByRole('status')).toHaveTextContent('Sessiya xavfsizligi tekshirilmoqda');
+    expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
+  });
+
+  it('offers recovery without exposing a workspace when cookie restoration fails', () => {
+    useStore.setState({ currentUser: owner, isAuthenticated: true, isRestoringSession: true, isLoadingData: false, dataError: 'Server vaqtincha javob bermayapti.' });
+    renderGuard();
+    expect(screen.getByRole('alert')).toHaveTextContent('Server vaqtincha javob bermayapti.');
+    expect(screen.getByRole('button', { name: 'Qayta tekshirish' })).toBeEnabled();
+    expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Qayta tizimga kirish' }));
+    expect(screen.getByText('Login destination')).toBeInTheDocument();
   });
 
   it("denies parent owner access and returns the parent to their own workspace", () => {

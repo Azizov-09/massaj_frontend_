@@ -6,13 +6,14 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { generateId } from "@/utils";
-import { api } from "@/services/api";
+import { api, formatApiErrorMessage } from "@/services/api";
 import {
   beginPendingOperation,
   clearPendingOperation,
   clearUserPendingOperations,
 } from "@/services/pending-operation";
 import { normalizePayment } from "@/services/api/finance";
+import { IS_TEST_ENV } from "./runtime";
 import type {
   AdminUser,
   Specialist,
@@ -35,16 +36,12 @@ import type {
   ParentAccount,
 } from "@/types";
 
-const IS_TEST_ENV =
-  (typeof process !== "undefined" && process.env?.NODE_ENV === "test") ||
-  (import.meta as any).env?.MODE === "test" ||
-  Boolean((import.meta as any).env?.VITEST);
-
 // ─── Auth State ───────────────────────────────────────────
 
 interface AuthState {
   currentUser: (AdminUser | Specialist | Parent) | null;
   isAuthenticated: boolean;
+  isRestoringSession: boolean;
   login: (
     identifier: string,
     password: string,
@@ -179,9 +176,9 @@ interface Actions {
     createdBy: string;
     idempotencyKey?: string;
   }) => Promise<Payment>;
-  markNotificationRead: (id: string) => void;
-  markNotificationUnread: (id: string) => void;
-  markAllNotificationsRead: (userId?: string, role?: UserRole) => void;
+  markNotificationRead: (id: string) => Promise<boolean>;
+  markNotificationUnread: (id: string) => Promise<boolean>;
+  markAllNotificationsRead: (userId?: string, role?: UserRole) => Promise<boolean>;
   loadMoreNotifications: () => Promise<void>;
 
   // Activity log helper
@@ -198,6 +195,60 @@ interface Actions {
 type Store = AuthState & DataState & UIState & Actions;
 
 let _dataMutationSeq = 0;
+const pendingNotificationUpdates = new Map<string, Promise<boolean>>();
+
+function confirmNotificationReadState(
+  id: string,
+  isRead: boolean,
+  get: () => Store,
+  set: (update: (state: Store) => Partial<Store>) => void,
+): Promise<boolean> {
+  const sessionVersion = api.getSessionVersion();
+  const actorId = get().currentUser?.authUserId || get().currentUser?.id;
+  const target = get().notifications.find((item) => item.id === id);
+  if (!actorId || !target) return Promise.resolve(false);
+  const key = `${sessionVersion}:${actorId}:${id}`;
+  const pending = pendingNotificationUpdates.get(key);
+  if (pending) return pending;
+  if (target.isRead === isRead) return Promise.resolve(true);
+  const isCurrentSession = () =>
+    api.getSessionVersion() === sessionVersion &&
+    (get().currentUser?.authUserId || get().currentUser?.id) === actorId;
+  const request = (async () => {
+    try {
+      if (isRead) await api.platform.markNotificationRead(id);
+      else await api.platform.markNotificationUnread(id);
+      if (!isCurrentSession()) return false;
+      set((state) => {
+        const changed = state.notifications.some(
+          (item) => item.id === id && item.isRead !== isRead,
+        );
+        return {
+          notifications: state.notifications.map((item) =>
+            item.id === id ? { ...item, isRead } : item,
+          ),
+          notificationsUnreadCount:
+            changed && typeof state.notificationsUnreadCount === "number"
+              ? Math.max(0, state.notificationsUnreadCount + (isRead ? -1 : 1))
+              : state.notificationsUnreadCount,
+        };
+      });
+      return true;
+    } catch (error) {
+      if (isCurrentSession()) {
+        get().addToast({
+          type: "error",
+          title: "Bildirishnoma holati saqlanmadi",
+          description: formatApiErrorMessage(error),
+        });
+      }
+      return false;
+    }
+  })();
+  pendingNotificationUpdates.set(key, request);
+  void request.then(() => pendingNotificationUpdates.delete(key));
+  return request;
+}
 
 export const useStore = create<Store>()(
   persist(
@@ -205,6 +256,7 @@ export const useStore = create<Store>()(
       // ── Auth ────────────────────────────────────────────
       currentUser: null,
       isAuthenticated: false,
+      isRestoringSession: false,
 
       login: async (identifier, password) => {
         let phone = identifier.trim();
@@ -238,7 +290,7 @@ export const useStore = create<Store>()(
               parentId: u.parentId ?? null,
               specialistLinkCode: u.specialistLinkCode ?? null,
             };
-            set({ currentUser, isAuthenticated: true });
+            set({ currentUser, isAuthenticated: true, isRestoringSession: false });
             get().addToast({
               type: "success",
               title: "Tizimga kirildi",
@@ -264,19 +316,26 @@ export const useStore = create<Store>()(
       },
 
       logout: () => {
-        void api.auth.logout();
+        void api.auth.logout().catch(() => {
+          get().addToast({
+            type: "error",
+            title: "Server sessiyasi yopilgani tasdiqlanmadi",
+            description: "Hisobdan qurilmada chiqildi. Internetni tekshirib, serverga chiqishni qayta tasdiqlang.",
+          });
+        });
         get().expireSession();
       },
 
       expireSession: () => {
         const prevUserId =
           get().currentUser?.authUserId || get().currentUser?.id;
-        api.setToken(null);
+        api.invalidateSession();
         api.setRefreshToken(null);
         clearUserPendingOperations(prevUserId);
         set({
           currentUser: null,
           isAuthenticated: false,
+          isRestoringSession: false,
           children: [],
           parents: [],
           specialists: [],
@@ -399,12 +458,29 @@ export const useStore = create<Store>()(
           return;
         }
 
+        const sessionVersion = api.getSessionVersion();
         let token = api.getToken();
+        const restoringSession = !token && get().isAuthenticated;
+        if (restoringSession) {
+          set({ isRestoringSession: true, isLoadingData: true, dataError: null });
+        }
         if (!token && get().isAuthenticated) {
           // Only a valid refresh token may recover a session. Never manufacture
           // a production session with hard-coded demo credentials.
-          token = await api.refreshAccessToken();
+          try {
+            token = await api.refreshAccessToken();
+          } catch (error) {
+            if (api.getSessionVersion() !== sessionVersion) return;
+            set({
+              isLoadingData: false,
+              isInitialized: false,
+              dataError: formatApiErrorMessage(error),
+            });
+            return;
+          }
         }
+
+        if (api.getSessionVersion() !== sessionVersion) return;
 
         // If still no token, do not fire protected API requests without authorization
         if (!token) {
@@ -423,8 +499,10 @@ export const useStore = create<Store>()(
           if (user) {
             try {
               const me = await api.auth.getMe();
+              if (api.getSessionVersion() !== sessionVersion) return;
               user = {
                 ...user,
+                role: me.role,
                 fullName: me.fullName ?? user.fullName,
                 phone: me.phone || user.phone,
                 status: me.status ?? user.status,
@@ -435,13 +513,21 @@ export const useStore = create<Store>()(
                 specialistLinkCode:
                   me.specialistLinkCode ?? user.specialistLinkCode ?? null,
               } as typeof user;
-              set({ currentUser: user });
-            } catch {
+              set({ currentUser: user, isRestoringSession: false });
+            } catch (error) {
+              if (api.getSessionVersion() !== sessionVersion) return;
+              if ((error as { status?: number })?.status === 401) {
+                get().expireSession();
+                return;
+              }
+              if ((error as { status?: number })?.status === 403) throw error;
+              if (restoringSession) throw error;
               // Keep existing session user when /auth/me fails transiently (handled per call below)
             }
           }
           if (user?.role === "PARENT") {
             const profile = await api.parents.getMe();
+            if (api.getSessionVersion() !== sessionVersion) return;
             if (!profile?.id || profile.id === "undefined")
               throw new Error("Ota-ona profili tasdiqlanmadi");
             const authUserId =
@@ -574,6 +660,8 @@ export const useStore = create<Store>()(
             accountsRes,
           ] = results;
 
+          if (api.getSessionVersion() !== sessionVersion) return;
+
           const failures = results.filter(
             (result) => result.status === "rejected",
           );
@@ -607,6 +695,7 @@ export const useStore = create<Store>()(
               : null;
 
           if (
+            api.getSessionVersion() !== sessionVersion ||
             !get().isAuthenticated ||
             get().currentUser?.id !== user?.id ||
             get().currentUser?.role !== user?.role
@@ -799,6 +888,7 @@ export const useStore = create<Store>()(
             };
           });
         } catch (err: any) {
+          if (api.getSessionVersion() !== sessionVersion) return;
           console.warn("[Store] fetchInitialData error:", err);
           set({
             isLoadingData: false,
@@ -986,13 +1076,19 @@ export const useStore = create<Store>()(
 
       // ── Parents Actions ──────────────────────────────────
       createParent: async (data, password) => {
+        if (
+          !password || password.length < 12 ||
+          !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)
+        ) {
+          throw new Error("Parol kamida 12 ta belgi, katta harf, kichik harf va raqamdan iborat bo‘lishi kerak.");
+        }
         try {
           const trimmedAddress = data.address?.trim();
           const trimmedNotes = data.notes?.trim();
           const created = await api.parents.create({
             fullName: data.fullName.trim(),
             phone: data.phone.trim(),
-            password: password || "Password123!",
+            password,
             ...(trimmedAddress ? { address: trimmedAddress } : {}),
             ...(trimmedNotes ? { notes: trimmedNotes } : {}),
           });
@@ -1025,11 +1121,7 @@ export const useStore = create<Store>()(
           if (statusChanged) {
             if (data.status === "ACTIVE") {
               if (prev?.status === "ARCHIVED") {
-                try {
-                  await api.parents.restore(id);
-                } catch {
-                  await api.parents.activate(id);
-                }
+                await api.parents.restore(id);
               } else {
                 await api.parents.activate(id);
               }
@@ -1390,6 +1482,9 @@ export const useStore = create<Store>()(
       // ── Payments ─────────────────────────────────────────
       recordPayment: async (data) => {
         const actorId = get().currentUser?.id;
+        const sessionVersion = api.getSessionVersion();
+        const isCurrentSession = () =>
+          get().currentUser?.id === actorId && api.getSessionVersion() === sessionVersion;
         if (!["SUPER_ADMIN", "ADMIN"].includes(get().currentUser?.role || ""))
           throw new Error("Ruxsat yo‘q");
         if (
@@ -1432,7 +1527,7 @@ export const useStore = create<Store>()(
           );
         }
         const body = res?.data || res;
-        if (get().currentUser?.id !== actorId)
+        if (!isCurrentSession())
           throw new Error(
             "Sessiya o‘zgardi. Natijani qayta yuklab tekshiring.",
           );
@@ -1473,65 +1568,45 @@ export const useStore = create<Store>()(
         }));
         try {
           const transactions = await api.finance.getTransactions();
-          set({ transactions });
+          if (isCurrentSession()) set({ transactions });
         } catch {
-          set({
+          if (isCurrentSession()) set({
             dataError: "To‘lov saqlandi. Pul harakatlarini qayta yuklang.",
           });
         }
+        if (!isCurrentSession())
+          throw new Error("Sessiya o‘zgardi. Natijani qayta yuklab tekshiring.");
         return confirmed;
       },
 
-      markNotificationRead: (id) => {
-        set((s) => {
-          const target = s.notifications.find((n) => n.id === id);
-          const wasUnread = Boolean(target && !target.isRead);
-          return {
-            notifications: s.notifications.map((n) =>
-              n.id === id ? { ...n, isRead: true } : n,
-            ),
-            notificationsUnreadCount:
-              wasUnread && typeof s.notificationsUnreadCount === "number"
-                ? Math.max(0, s.notificationsUnreadCount - 1)
-                : s.notificationsUnreadCount,
-          };
-        });
-        api.platform.markNotificationRead(id).catch((err) => {
-          console.warn(
-            "[Store] Background markNotificationRead sync warning:",
-            err,
-          );
-        });
-      },
+      markNotificationRead: (id) => confirmNotificationReadState(id, true, get, set),
 
-      markNotificationUnread: (id) => {
-        set((s) => {
-          const target = s.notifications.find((n) => n.id === id);
-          const wasRead = Boolean(target && target.isRead);
-          return {
-            notifications: s.notifications.map((n) =>
-              n.id === id ? { ...n, isRead: false } : n,
-            ),
-            notificationsUnreadCount:
-              wasRead && typeof s.notificationsUnreadCount === "number"
-                ? s.notificationsUnreadCount + 1
-                : s.notificationsUnreadCount,
-          };
-        });
-        api.platform.markNotificationUnread(id).catch((err) => {
-          console.warn(
-            "[Store] Background markNotificationUnread sync warning:",
-            err,
-          );
-        });
-      },
+      markNotificationUnread: (id) => confirmNotificationReadState(id, false, get, set),
 
-      markAllNotificationsRead: (userId, role) => {
+      markAllNotificationsRead: async (userId, role) => {
+        const sessionVersion = api.getSessionVersion();
+        const actorId = get().currentUser?.authUserId || get().currentUser?.id;
+        if (!actorId) return false;
         const isAdmin = role === "SUPER_ADMIN" || role === "ADMIN";
         const authId =
           get().currentUser?.authUserId || userId || get().currentUser?.id;
+        const submittedIds = new Set(get().notifications.map((n) => n.id));
+        try {
+          await api.platform.markAllNotificationsRead();
+        } catch (error) {
+          if (api.getSessionVersion() === sessionVersion) {
+            get().addToast({
+              type: "error",
+              title: "Bildirishnomalar o'qilgan deb saqlanmadi",
+              description: (error as Error)?.message || "Internetni tekshirib qayta urining.",
+            });
+          }
+          return false;
+        }
+        if (api.getSessionVersion() !== sessionVersion || (get().currentUser?.authUserId || get().currentUser?.id) !== actorId) return false;
         set((s) => ({
           notifications: s.notifications.map((n) => {
+            if (!submittedIds.has(n.id)) return n;
             if (isAdmin || !authId) {
               return { ...n, isRead: true };
             }
@@ -1540,14 +1615,9 @@ export const useStore = create<Store>()(
             }
             return n;
           }),
-          notificationsUnreadCount: 0,
+          notificationsUnreadCount: s.notifications.filter((n) => !submittedIds.has(n.id) && !n.isRead).length,
         }));
-        api.platform.markAllNotificationsRead().catch((err) => {
-          console.warn(
-            "[Store] Background markAllNotificationsRead sync warning:",
-            err,
-          );
-        });
+        return true;
       },
 
       loadMoreNotifications: async () => {
@@ -1629,7 +1699,7 @@ export const useStore = create<Store>()(
         }
         if (state) {
           if (state.isAuthenticated) {
-            // Immediately fetch fresh live data from Render backend if connected
+            // Immediately verify the cookie session and fetch fresh live data.
             state.fetchInitialData();
           }
         }
@@ -1650,6 +1720,7 @@ export const useAuth = () => {
     useShallow((s) => ({
       currentUser: s.currentUser,
       isAuthenticated: s.isAuthenticated,
+      isRestoringSession: s.isRestoringSession,
       login: s.login,
       logout: s.logout,
       updateCurrentUser: s.updateCurrentUser,

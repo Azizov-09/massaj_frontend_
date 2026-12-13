@@ -15,9 +15,8 @@ describe('release safety gates', () => {
       expect(() => validateReleaseConfig({ ...valid, VITE_API_URL })).toThrow();
     }
   });
-  it('accepts an explicit HTTPS API base and rejects credentials/query/path mistakes', () => {
-    expect(() => validateReleaseConfig({ ...valid, VITE_API_URL: 'https://backend.invalid/api/v1' })).not.toThrow();
-    for (const VITE_API_URL of ['https://user:pass@backend.invalid/api/v1', 'https://backend.invalid/api/v1?token=x', 'https://backend.invalid/']) {
+  it('requires same-origin production cookies and rejects direct backend or malformed API bases', () => {
+    for (const VITE_API_URL of ['https://209.97.191.118/api/v1', 'https://backend.invalid/api/v1', '/api/v1/', '/api/v1/api/v1', 'https://user:pass@backend.invalid/api/v1', 'https://backend.invalid/api/v1?token=x', 'https://backend.invalid/']) {
       expect(() => validateReleaseConfig({ ...valid, VITE_API_URL })).toThrow();
     }
   });
@@ -29,20 +28,20 @@ describe('release safety gates', () => {
       expect(() => validateReleaseConfig({ ...valid, VITE_CLINIC_WORKFLOW_CONTRACT })).toThrow();
     }
   });
-  it('rewrites production /api traffic over HTTPS to Render backend without returning SPA HTML for /api', () => {
+  it('rewrites production /api traffic over HTTPS to the VPS before the SPA fallback', () => {
     const config = JSON.parse(readFileSync(`${process.cwd()}/vercel.json`, 'utf8'));
     const apiRewrite = config.rewrites[0];
     const spaFallback = config.rewrites[1];
     expect(apiRewrite).toEqual({
       source: '/api/:path*',
-      destination: 'https://massaj-backend-1.onrender.com/api/:path*',
+      destination: 'https://209.97.191.118/api/:path*',
     });
     expect(spaFallback.destination).toBe('/index.html');
     const spaRegex = new RegExp(`^${spaFallback.source}$`);
     for (const apiPath of ['/api', '/api/', '/api/v1/health', '/api/v1/auth/login', '/api/v1/payments/top-up']) {
       expect(spaRegex.test(apiPath)).toBe(false);
     }
-    for (const appPath of ['/', '/login', '/dashboard', '/parents']) {
+    for (const appPath of ['/', '/login', '/dashboard', '/dashboard/admin/clients', '/dashboard/parent/profile', '/parents']) {
       expect(spaRegex.test(appPath)).toBe(true);
     }
     const apiHeaders = config.headers.find((h: { source: string }) => h.source === '/api/:path*')?.headers ?? [];
@@ -55,5 +54,6 @@ describe('release safety gates', () => {
     const raw = JSON.stringify(config);
     expect(raw).not.toContain('http://');
     expect(raw).not.toContain('104.248.29.65');
+    expect(raw).not.toContain('onrender.com');
   });
 });

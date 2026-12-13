@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://massaj-backend-1.onrender.com/api/:path*"
+      "destination": "https://209.97.191.118/api/:path*"
     },
     {
       "source": "/((?!api(?:/|$)|assets/).*)",

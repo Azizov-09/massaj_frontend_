@@ -57,25 +57,47 @@ export function normalizePublicUser(
 }
 
 export class AuthApi {
+  private logoutPromise: Promise<void> | null = null;
+  private loginPending = false;
+  private loginRequestPromise: Promise<LoginApiEnvelope> | null = null;
+
   constructor(private client: ApiClient) {}
 
   public async login(dto: LoginDto): Promise<LoginResponse> {
-    const res = await this.client.post<LoginApiEnvelope>("/auth/login", dto);
-    const token = res?.accessToken || res?.data?.accessToken || res?.token;
-    const rawUser = res?.user || res?.data?.user;
-    if (
-      !token ||
-      !(rawUser?.authUserId || rawUser?.id) ||
-      !rawUser?.role ||
-      !["SUPER_ADMIN", "ADMIN", "PARENT", "SPECIALIST"].includes(rawUser.role)
-    )
-      throw new ApiError("Server foydalanuvchini tasdiqlamadi", 502);
-    this.client.setToken(token);
-    this.client.setRefreshToken(null);
-    return {
-      accessToken: token,
-      user: normalizePublicUser(rawUser),
-    };
+    if (this.loginPending) {
+      throw new ApiError("Tizimga kirish so'rovi davom etmoqda. Iltimos, kuting.", 409, undefined, { code: "LOGIN_IN_PROGRESS" });
+    }
+    this.loginPending = true;
+    const sessionVersion = this.client.getSessionVersion();
+    try {
+      // Finish cookie rotation/revocation before a subsequent login sets a cookie.
+      if (this.logoutPromise) await this.logoutPromise.catch(() => undefined);
+      await this.client.waitForPendingRefresh().catch(() => undefined);
+      if (this.client.getSessionVersion() !== sessionVersion) {
+        throw new ApiError("Sessiya o'zgardi. Qayta tizimga kiring.", 401, undefined, { code: "SESSION_CHANGED" });
+      }
+      const loginRequest = this.client.post<LoginApiEnvelope>("/auth/login", dto);
+      this.loginRequestPromise = loginRequest;
+      const res = await loginRequest;
+      const token = res?.accessToken || res?.data?.accessToken || res?.token;
+      const rawUser = res?.user || res?.data?.user;
+      if (
+        !token ||
+        !(rawUser?.authUserId || rawUser?.id) ||
+        !rawUser?.role ||
+        !["SUPER_ADMIN", "ADMIN", "PARENT", "SPECIALIST"].includes(rawUser.role)
+      )
+        throw new ApiError("Server foydalanuvchini tasdiqlamadi", 502);
+      this.client.setToken(token);
+      this.client.setRefreshToken(null);
+      return {
+        accessToken: token,
+        user: normalizePublicUser(rawUser),
+      };
+    } finally {
+      this.loginRequestPromise = null;
+      this.loginPending = false;
+    }
   }
 
   public async getMe(): Promise<LoginResponse["user"]> {
@@ -97,13 +119,22 @@ export class AuthApi {
   }
 
   public async logout(): Promise<void> {
-    try {
+    if (this.logoutPromise) return this.logoutPromise;
+    this.client.invalidateSession();
+    const logoutPromise = (async () => {
+      // Even a discarded refresh response can rotate its HttpOnly cookie. Let
+      // it settle before revoking the resulting server session and cookie.
+      await this.client.waitForPendingRefresh().catch(() => undefined);
+      // An in-flight login can also write Set-Cookie after its response is
+      // rejected locally. Revoke that cookie only after the login has settled.
+      await this.loginRequestPromise?.catch(() => undefined);
       await this.client.post("/auth/logout", {});
-    } catch {
-      // Ignored: cookie clearing still happens locally
+    })();
+    this.logoutPromise = logoutPromise;
+    try {
+      await logoutPromise;
     } finally {
-      this.client.setToken(null);
-      this.client.setRefreshToken(null);
+      if (this.logoutPromise === logoutPromise) this.logoutPromise = null;
     }
   }
 

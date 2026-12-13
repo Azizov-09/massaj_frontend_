@@ -41,5 +41,5 @@ it("does not fabricate a debt total when family accounts are unavailable", () =>
       <SuperAdminDashboard />
     </MemoryRouter>,
   );
-  expect(screen.getByText("Tasdiqlanmagan")).toBeInTheDocument();
+  expect(screen.getAllByText("Tasdiqlanmagan")).toHaveLength(3);
 });

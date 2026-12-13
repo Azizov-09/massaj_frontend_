@@ -396,7 +396,7 @@ export function LoginPage() {
                   role="status"
                   className="text-center text-xs text-charcoal-500 leading-relaxed"
                 >
-                  Server uyqu rejimidan uyg‘onmoqda, iltimos biroz kuting (30–50 soniya)...
+                  Serverdan javob kutilmoqda. Iltimos, biroz kuting.
                 </p>
               )}
             </form>
