@@ -31,38 +31,59 @@ This frontend does not create a database or seed login credentials.
 ## Quality checks
 
 ```sh
-npx tsc --noEmit
+npm run api:check
+npm run typecheck
 npm run lint
 npm test
 npm run build
+npm run production:check
 ```
 
 The unit suite mocks HTTP calls and must not contact a configured real backend.
-It contains 135 tests, including five release safety regressions. Those five
-can also be run with `npx vitest run src/config/release-config.test.ts`.
+Release safety regressions can also be run with
+`npx vitest run src/config/release-config.test.ts`.
 If the local execution sandbox prevents worker creation, use an approved test
 process rather than changing or removing assertions.
 
-`npm run build` requires `VITE_API_URL=/api/v1` or a valid HTTPS `/api/v1` URL and
+`npm run build` requires exactly `VITE_API_URL=/api/v1` and
 the complete `VITE_CLINIC_WORKFLOW_CONTRACT`. Missing/HTTP/incomplete settings
-fail the build. For reproducible baseline comparisons, this cleanup supplied
-the documented non-secret contract as process variables without editing `.env`.
+fail the build. `.env.production` is private and ignored by Git: set these two
+public values in the existing Vercel project's Production environment as well.
+Copy the non-secret workflow JSON from `.env.example` without changing its paths.
+The project uses Oxlint for `npm run lint`; an ESLint command is not configured.
+Playwright E2E is not configured. Unit/DOM test results do not establish real
+browser authentication, cookie forwarding or production CRUD acceptance.
 
 ## Production
 
 Vite outputs static deployment assets to `dist/`. Source tests, test fixtures,
 audit reports and local logs are outside the production bundle. Publish only
 that output; public assets are copied intentionally. In production, `vercel.json`
-proxies `/api/:path*` over HTTPS to `https://massaj-backend-1.onrender.com/api/:path*`
+proxies `/api/:path*` over verified HTTPS to `https://209.97.191.118/api/:path*`
 with `no-store` cache headers while excluding `/api` from SPA `index.html` fallback.
 
-Production remains **BLOCKED** by Zod's open high advisory, unverified backend
-HTTPS, outstanding browser acceptance and backup/restore rehearsal.
-Zod 3 remains in its existing range; a Zod 4 migration needs separate
-authorization. The UI only validates scalar form fields with Zod, which limits
-the demonstrated collection-exhaustion exposure but does not clear the advisory.
+Browser requests use `https://massaj-crm-uz.vercel.app/api/v1/...`; the browser
+does not call the VPS directly. The API rewrite precedes the SPA fallback, so
+deep links and refresh continue to serve the app while API errors keep their
+HTTP status and JSON body. Access tokens stay in memory; the HttpOnly refresh
+cookie is sent with `credentials: include`. Refresh is single-flight and
+rotating-cookie requests are not automatically replayed after ambiguous errors.
 
-- [Final release status](docs/final-release-status.md)
+`api:check` reads the live, TLS-validated OpenAPI and compares frontend service
+paths, methods, DTO fields and query names. It reports incomplete Swagger
+response schemas rather than inventing types. `production:check` makes public
+GET requests only: health, direct/proxied contract equality, SPA deep links and
+anonymous rejection. Neither script logs in or writes business data.
+
+Use only the existing Vercel project connected to `final-frontend`. Verify its
+Production branch and environment before deploying. A Git push alone is not
+proof that the public alias serves the new commit; inspect the Vercel deployment
+and rerun public checks. Authenticated acceptance requires approved test accounts
+and an isolated environment for payments, attendance and other mutations.
+
+- [Current production integration report](docs/production-integration-2026-12-12.md)
+- [Production contract audit](docs/production-contract-audit.md)
+- [Historical release status](docs/final-release-status.md)
 - [API contract](../MASSAJ-BACKEND/docs/frontend-api-contract.md)
 - [Production deployment and environment](../MASSAJ-BACKEND/docs/production-runbook.md)
 - [Dependency security](../MASSAJ-BACKEND/docs/release-security.md)

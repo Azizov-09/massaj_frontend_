@@ -222,8 +222,7 @@ describe("FIN-005 idempotency, parent wallet/transactions, user isolation & A11y
   it("loads parent transactions cleanly from /parent/my-transactions even when workflow ledger flag is disabled", async () => {
     api.workflow.configure(null);
     useStore.setState({ currentUser: parent });
-    vi.spyOn(api.portal, "getMyTransactionsPage").mockResolvedValue({
-      items: [
+    vi.spyOn(api.portal, "getMyTransactions").mockResolvedValue([
         {
           id: "tx-parent-1",
           parentId: parent.id,
@@ -235,9 +234,7 @@ describe("FIN-005 idempotency, parent wallet/transactions, user isolation & A11y
           createdAt: "2026-11-27T08:00:00.000Z",
           createdBy: owner.id,
         },
-      ],
-      meta: { page: 1, limit: 100, total: 1, totalPages: 1 },
-    });
+    ]);
 
     render(<ParentTransactionsPage />);
     expect(await screen.findByText("Kassadan to‘ldirish")).toBeInTheDocument();

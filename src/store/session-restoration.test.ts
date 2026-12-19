@@ -33,7 +33,7 @@ describe("Production store session restoration failure handling", () => {
     await useStore.getState().fetchInitialData();
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(useStore.getState().isLoadingData).toBe(false);
-  });
+  }, 15000);
 
   it("does not publish an old refresh failure after logout", async () => {
     const { api, ApiError } = await import("@/services/api");

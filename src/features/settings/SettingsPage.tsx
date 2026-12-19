@@ -17,6 +17,18 @@ export function SettingsPage() {
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
+          if ((saved.phone.trim() && !data.phone.trim()) || (saved.address.trim() && !data.address.trim())) {
+            setError("Saqlangan telefon yoki manzilni bo‘shatish serverda qo‘llab-quvvatlanmaydi.");
+            return;
+          }
+          if (
+            data.clinicName.trim().length < 2 || data.clinicName.trim().length > 200 ||
+            (data.phone.trim() && (data.phone.trim().length < 7 || data.phone.trim().length > 32)) ||
+            data.address.trim().length > 500
+          ) {
+            setError("Markaz nomi, telefon va manzilni tekshiring.");
+            return;
+          }
           if (data.workStart >= data.workEnd) {
             setError("Ish tugashi boshlanish vaqtidan keyin bo‘lishi kerak.");
             return;
@@ -24,7 +36,7 @@ export function SettingsPage() {
           setBusy(true);
           setError("");
           try {
-            await update(data);
+            await update({ ...data, clinicName: data.clinicName.trim(), phone: data.phone.trim(), address: data.address.trim() });
           } catch (e) {
             setError(e instanceof Error ? e.message : "Saqlanmadi");
           } finally {
@@ -35,18 +47,23 @@ export function SettingsPage() {
         <Input
           label="Markaz nomi"
           required
-          maxLength={150}
+          minLength={2}
+          maxLength={200}
           value={data.clinicName}
           onChange={(e) => setData({ ...data, clinicName: e.target.value })}
         />
         <Input
           label="Telefon"
           type="tel"
+          maxLength={32}
+          autoComplete="tel"
           value={data.phone}
           onChange={(e) => setData({ ...data, phone: e.target.value })}
         />
         <Input
           label="Manzil"
+          maxLength={500}
+          autoComplete="street-address"
           value={data.address}
           onChange={(e) => setData({ ...data, address: e.target.value })}
         />

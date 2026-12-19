@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/ui/KpiCard';
 import { Modal } from '@/components/ui/Modal';
 import { CreateParentForm } from './CreateParentForm';
 import type { Parent } from '@/types';
+import { isValidUzbekPhone } from '@/utils/form-validation';
 
 type BalanceFilter = 'ALL' | 'ACTIVE' | 'DEBTORS' | 'DEPOSIT' | 'INACTIVE';
 
@@ -47,7 +48,7 @@ export function ParentsPage() {
     notes: '',
     status: 'ACTIVE',
   });
-  const [editErrors, setEditErrors] = useState<{ fullName?: string; phone?: string }>({});
+  const [editErrors, setEditErrors] = useState<{ fullName?: string; phone?: string; address?: string; notes?: string }>({});
   const [isEditSubmitting, setIsEditSubmitting] = useState(false);
   const [editSubmitError, setEditSubmitError] = useState<string | null>(null);
   const [editIsShaking, setEditIsShaking] = useState(false);
@@ -71,9 +72,13 @@ export function ParentsPage() {
     if (!editingParent || isEditSubmitting) return;
     setEditSubmitError(null);
 
-    const errors: { fullName?: string; phone?: string } = {};
-    if (!editForm.fullName.trim()) errors.fullName = 'Ism familiyani kiriting';
-    if (!editForm.phone.trim()) errors.phone = 'Telefon raqamni kiriting';
+    const errors: typeof editErrors = {};
+    if (editForm.fullName.trim().length < 2 || editForm.fullName.trim().length > 160) {
+      errors.fullName = 'Ism 2 tadan 160 tagacha belgidan iborat bo‘lishi kerak';
+    }
+    if (!isValidUzbekPhone(editForm.phone)) errors.phone = 'Telefon raqam noto‘g‘ri. Misol: +998 90 123 45 67';
+    if (editForm.address.trim().length > 500) errors.address = 'Manzil 500 ta belgidan oshmasligi kerak';
+    if (editForm.notes.trim().length > 1000) errors.notes = 'Izoh 1000 ta belgidan oshmasligi kerak';
 
     if (Object.keys(errors).length > 0) {
       setEditErrors(errors);
@@ -869,7 +874,7 @@ export function ParentsPage() {
         >
           <form onSubmit={handleSaveEdit} className={`space-y-4 py-2 transition-transform ${editIsShaking ? 'animate-shake' : ''}`}>
             {editSubmitError && (
-              <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-danger-surface border-2 border-danger-main/40 text-danger-main text-xs font-medium shadow-xs">
+              <div role="alert" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-danger-surface border-2 border-danger-main/40 text-danger-main text-xs font-medium shadow-xs">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <p className="font-semibold text-sm">{editSubmitError}</p>
@@ -880,6 +885,8 @@ export function ParentsPage() {
             <Input
               label="To‘liq ism"
               required
+              maxLength={160}
+              autoComplete="name"
               placeholder="Masalan: Sardor Rustamov"
               value={editForm.fullName}
               error={editErrors.fullName}
@@ -893,6 +900,8 @@ export function ParentsPage() {
               label="Telefon raqam"
               type="tel"
               required
+              maxLength={32}
+              autoComplete="tel"
               value={editForm.phone}
               error={editErrors.phone}
               onChange={e => {
@@ -904,16 +913,21 @@ export function ParentsPage() {
 
             <Input
               label="Yashash manzili"
+              maxLength={500}
+              autoComplete="street-address"
               placeholder="Toshkent sh., Yunusobod tumani..."
               value={editForm.address}
+              error={editErrors.address}
               onChange={e => setEditForm({ ...editForm, address: e.target.value })}
             />
 
             <Textarea
               label="Izoh"
+              maxLength={1000}
               placeholder="Qo‘shimcha ma’lumot..."
               rows={2}
               value={editForm.notes}
+              error={editErrors.notes}
               onChange={e => setEditForm({ ...editForm, notes: e.target.value })}
             />
 

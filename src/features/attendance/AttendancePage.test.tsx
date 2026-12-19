@@ -9,6 +9,7 @@ import {
   parent,
   child,
   appointment,
+  assignment,
   service,
   workflowContract,
 } from "@/test/clinicFixtures";
@@ -74,4 +75,24 @@ it("does not expose attendance controls to parents", () => {
   expect(
     screen.queryByRole("button", { name: "Qabul qo‘shish" }),
   ).not.toBeInTheDocument();
+});
+it("blocks invalid calendar date before submitting an appointment", () => {
+  api.workflow.configure(workflowContract);
+  const saveReception = vi.fn();
+  useStore.setState({
+    saveReception,
+    serviceAssignments: [assignment],
+  });
+  render(
+    <MemoryRouter>
+      <AttendancePage />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Qabul qo‘shish" }));
+  fireEvent.change(screen.getByLabelText("Bola"), { target: { value: child.id } });
+  fireEvent.change(screen.getByLabelText("Biriktirilgan xizmat"), { target: { value: assignment.id } });
+  fireEvent.change(screen.getByLabelText(/Qabul sanasi/), { target: { value: "2025-02-31" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Qabulni saqlash" }).closest("form")!);
+  expect(screen.getByRole("alert")).toHaveTextContent("tekshiring");
+  expect(saveReception).not.toHaveBeenCalled();
 });

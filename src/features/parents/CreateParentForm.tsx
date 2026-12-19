@@ -9,18 +9,20 @@ import { Button } from '@/components/ui/Button';
 import { generateStrongPassword, cn } from '@/utils';
 import { Eye, EyeOff, RefreshCw, KeyRound, ShieldCheck, AlertCircle } from 'lucide-react';
 import { getApiConflictField } from '@/services/api';
+import { isValidUzbekPhone } from '@/utils/form-validation';
 
 const schema = z.object({
-  fullName: z.string().min(2, 'Ism kamida 2 ta belgi'),
-  phone: z.string().min(9, 'Telefon raqamni kiriting'),
+  fullName: z.string().trim().min(2, 'Ism kamida 2 ta belgi').max(160, 'Ism 160 ta belgidan oshmasligi kerak'),
+  phone: z.string().trim().refine(isValidUzbekPhone, 'Telefon raqam noto‘g‘ri. Misol: +998 90 123 45 67'),
   password: z
     .string()
     .min(12, 'Parol kamida 12 ta belgidan iborat bo\'lishi shart')
+    .max(128, 'Parol 128 ta belgidan oshmasligi kerak')
     .regex(/[A-Z]/, 'Kamida 1 ta katta harf (A-Z) bo\'lishi shart')
     .regex(/[a-z]/, 'Kamida 1 ta kichik harf (a-z) bo\'lishi shart')
     .regex(/[0-9]/, 'Kamida 1 ta raqam (0-9) bo\'lishi shart'),
-  address: z.string().optional(),
-  notes: z.string().optional(),
+  address: z.string().trim().max(500, 'Manzil 500 ta belgidan oshmasligi kerak').optional(),
+  notes: z.string().trim().max(1000, 'Izoh 1000 ta belgidan oshmasligi kerak').optional(),
 });
 type FormValues = z.infer<typeof schema>;
 interface Props { onSuccess: () => void; onCancel: () => void; }
@@ -96,12 +98,14 @@ export function CreateParentForm({ onSuccess, onCancel }: Props) {
         </div>
       )}
 
-      <Input label="To'liq ism" required placeholder="Masalan: Karimova Nilufar" error={errors.fullName?.message} {...register('fullName')} />
+      <Input label="To'liq ism" required maxLength={160} autoComplete="name" placeholder="Masalan: Karimova Nilufar" error={errors.fullName?.message} {...register('fullName')} />
       
       <Input
         label="Telefon raqam"
         required
         type="tel"
+        maxLength={32}
+        autoComplete="tel"
         placeholder="+998901234567"
         error={duplicateField === 'phone' ? submitError || errors.phone?.message : errors.phone?.message}
         className={duplicateField === 'phone' ? 'animate-shake border-danger-main ring-2 ring-danger-main/20 bg-danger-surface/20' : undefined}
@@ -131,6 +135,8 @@ export function CreateParentForm({ onSuccess, onCancel }: Props) {
         <Input
           id="create-parent-password"
           type={showPassword ? 'text' : 'password'}
+          maxLength={128}
+          autoComplete="new-password"
           placeholder="Kamida 12 ta belgi (katta/kichik harf, raqam)"
           error={errors.password?.message}
           {...register('password')}
@@ -152,8 +158,8 @@ export function CreateParentForm({ onSuccess, onCancel }: Props) {
         </div>
       </div>
 
-      <Input label="Manzil" placeholder="Toshkent, Yunusobod..." error={errors.address?.message} {...register('address')} />
-      <Textarea label="Izoh" placeholder="Qo'shimcha ma'lumot..." rows={2} {...register('notes')} />
+      <Input label="Manzil" maxLength={500} autoComplete="street-address" placeholder="Toshkent, Yunusobod..." error={errors.address?.message} {...register('address')} />
+      <Textarea label="Izoh" maxLength={1000} error={errors.notes?.message} placeholder="Qo'shimcha ma'lumot..." rows={2} {...register('notes')} />
 
       <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 pt-4 border-t border-warm-100">
         <Button variant="secondary" type="button" onClick={onCancel} className="w-full sm:w-auto">Bekor qilish</Button>

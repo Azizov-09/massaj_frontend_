@@ -96,4 +96,19 @@ describe("ParentsPage & CreateParentForm notes, child counts, conditional status
       expect(statusSpy).toHaveBeenCalledWith(parent.id, "INACTIVE"),
     );
   });
+
+  it.each([
+    { label: /To‘liq ism/, value: "A", error: /Ism 2 tadan 160 tagacha/ },
+    { label: /Telefon raqam/, value: "abcdefghijk", error: /Telefon raqam noto‘g‘ri/ },
+    { label: /Yashash manzili/, value: "A".repeat(501), error: /Manzil 500 ta/ },
+    { label: /Izoh/, value: "A".repeat(1001), error: /Izoh 1000 ta/ },
+  ])("rejects invalid edited parent data before making a request: $label", async ({ label, value, error }) => {
+    const updateSpy = vi.spyOn(api.parents, "update").mockResolvedValue(parent);
+    render(<MemoryRouter><ParentsPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Tahrirlash" }));
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
 });

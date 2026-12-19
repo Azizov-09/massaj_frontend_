@@ -4,6 +4,7 @@ import {
   normalizeProgress,
 } from "./clinical";
 import { getAllPages, getPaginatedPage } from "./pagination";
+import { isValidCalendarDate } from "@/utils/form-validation";
 import type { ApiClient } from "./client";
 import type { CreateChildDto, UpdateChildDto, LinkParentDto } from "./types";
 import type {
@@ -25,6 +26,8 @@ export function normalizeChild(raw: any): Child {
       : "Noma’lum bola");
 
   const resolvedChildId = String(raw.childId || raw.id);
+  const birthDate = raw.birthDate || raw.dateOfBirth || "";
+  const birthDateKey = typeof birthDate === "string" ? birthDate.slice(0, 10) : "";
   const links = Array.isArray(raw.parents)
     ? (raw.parents as Array<{
         id?: string;
@@ -61,7 +64,7 @@ export function normalizeChild(raw: any): Child {
     fullName,
     firstName: firstName || undefined,
     lastName: lastName || undefined,
-    dateOfBirth: raw.birthDate || raw.dateOfBirth || "",
+    dateOfBirth: isValidCalendarDate(birthDateKey) ? birthDateKey : "",
     gender: raw.gender === "FEMALE" ? "FEMALE" : "MALE",
     parentId: resolvedParentId ? String(resolvedParentId) : "",
     primaryParentId: resolvedPrimaryParentId

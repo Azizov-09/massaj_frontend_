@@ -3,7 +3,6 @@ User-agent: *
 Disallow: /dashboard/
 Disallow: /api/
 Allow: /
-Allow: /landing
 Allow: /login
 
-Sitemap: https://massaj-frontent.vercel.app/sitemap.xml
+Sitemap: https://massaj-crm-uz.vercel.app/sitemap.xml

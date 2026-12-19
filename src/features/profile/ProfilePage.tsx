@@ -9,6 +9,7 @@ import { cn } from '@/utils';
 import { Card, CardHeader, CardBody, Badge, Avatar, Input } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/KpiCard';
+import { isValidUzbekPhone, normalizeUzbekPhone } from '@/utils/form-validation';
 
 export function ProfilePage() {
   const navigate = useNavigate();
@@ -19,7 +20,7 @@ export function ProfilePage() {
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [phoneCurrentPassword, setPhoneCurrentPassword] = useState('');
 
-  const normalizePhoneComparable = (value: string) => value.replace(/[\s()-]/g, '').trim();
+  const normalizePhoneComparable = (value: string) => normalizeUzbekPhone(value) ?? value.trim();
   const isPhoneChanged =
     normalizePhoneComparable(phone) !== normalizePhoneComparable(currentUser?.phone || '');
   const isOwnerMissingSpecialist =
@@ -40,15 +41,21 @@ export function ProfilePage() {
 
   const handleUpdateInfo = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isInfoSubmitting) return;
     setInfoError(null);
-    if (!fullName.trim()) {
+    if (fullName.trim().length < 2 || fullName.trim().length > 160) {
       setIsInfoShaking(true);
       setTimeout(() => setIsInfoShaking(false), 600);
-      setInfoError("To'liq ismni kiritish majburiy.");
+      setInfoError("To'liq ism 2 tadan 160 tagacha belgi bo'lishi kerak.");
       return;
     }
 
-    if (isPhoneChanged && !phoneCurrentPassword) {
+    if (isPhoneChanged && !isValidUzbekPhone(phone)) {
+      setInfoError("Telefon raqamini tekshiring. Misol: +998 90 123 45 67");
+      return;
+    }
+
+    if (isPhoneChanged && (!phoneCurrentPassword || phoneCurrentPassword.length > 128)) {
       setIsInfoShaking(true);
       setTimeout(() => setIsInfoShaking(false), 600);
       setInfoError("Telefon raqamini o'zgartirish uchun joriy parolingizni kiriting.");
@@ -103,19 +110,20 @@ export function ProfilePage() {
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPassSubmitting) return;
     setPassError(null);
 
-    if (!currentPass) {
+    if (!currentPass || currentPass.length > 128) {
       setIsPassShaking(true);
       setTimeout(() => setIsPassShaking(false), 600);
       setPassError("Joriy parolni kiriting.");
       return;
     }
 
-    if (!newPass || newPass.length < 12) {
+    if (!newPass || newPass.length < 12 || newPass.length > 128) {
       setIsPassShaking(true);
       setTimeout(() => setIsPassShaking(false), 600);
-      setPassError("Yangi parol kamida 12 ta belgidan iborat bo'lishi kerak.");
+      setPassError("Yangi parol 12 tadan 128 tagacha belgi bo'lishi kerak.");
       return;
     }
 
@@ -226,6 +234,9 @@ export function ProfilePage() {
             )}
             <Input
               label="To‘liq ism"
+              minLength={2}
+              maxLength={160}
+              autoComplete="name"
               value={fullName}
               onChange={e => setFullName(e.target.value)}
             />
@@ -233,6 +244,8 @@ export function ProfilePage() {
             <Input
               label="Telefon raqam"
               type="tel"
+              maxLength={32}
+              autoComplete="tel"
               value={phone}
               onChange={e => setPhone(e.target.value)}
             />
@@ -245,6 +258,8 @@ export function ProfilePage() {
                 <Input
                   label="Telefonni tasdiqlash uchun joriy parol"
                   type="password"
+                  maxLength={128}
+                  autoComplete="current-password"
                   required
                   placeholder="••••••••"
                   value={phoneCurrentPassword}
@@ -290,6 +305,8 @@ export function ProfilePage() {
             <Input
               label="Joriy parol"
               type="password"
+              maxLength={128}
+              autoComplete="current-password"
               placeholder="••••••••"
               value={currentPass}
               onChange={e => setCurrentPass(e.target.value)}
@@ -299,6 +316,8 @@ export function ProfilePage() {
               <Input
                 label="Yangi parol"
                 type="password"
+                maxLength={128}
+                autoComplete="new-password"
                 placeholder="••••••••"
                 value={newPass}
                 onChange={e => setNewPass(e.target.value)}
@@ -306,6 +325,8 @@ export function ProfilePage() {
               <Input
                 label="Yangi parolni tasdiqlash"
                 type="password"
+                maxLength={128}
+                autoComplete="new-password"
                 placeholder="••••••••"
                 value={confirmPass}
                 onChange={e => setConfirmPass(e.target.value)}

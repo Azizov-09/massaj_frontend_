@@ -116,4 +116,31 @@ describe("ProfilePage (PATCH /auth/me & currentPassword phone protection)", () =
       expect(useStore.getState().isAuthenticated).toBe(false);
     });
   });
+
+  it("treats a local representation of the saved phone as unchanged", async () => {
+    const update = vi.spyOn(api.auth, "updateMe").mockResolvedValue({
+      ...useStore.getState().currentUser!,
+    });
+    const logout = vi.spyOn(api.auth, "logout").mockResolvedValue(undefined);
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Telefon raqam"), { target: { value: "90 123 45 67" } });
+    expect(screen.queryByLabelText(/Telefonni tasdiqlash/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ fullName: "Markaz Egasi" }));
+    expect(logout).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid profile DTO values before calling the API", () => {
+    const update = vi.spyOn(api.auth, "updateMe");
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("To‘liq ism"), { target: { value: "A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("2 tadan 160 tagacha");
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("To‘liq ism"), { target: { value: "Markaz Egasi" } });
+    fireEvent.change(screen.getByLabelText("Telefon raqam"), { target: { value: "invalid901234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Telefon raqamini tekshiring");
+    expect(update).not.toHaveBeenCalled();
+  });
 });

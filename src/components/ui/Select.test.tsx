@@ -76,6 +76,65 @@ describe('Custom Select Component', () => {
     expect(handleValueChange).toHaveBeenCalledWith('cash');
   });
 
+  it('keeps a portal option mounted through the real pointer event sequence', () => {
+    const handleValueChange = vi.fn();
+    render(<Select options={options} value="all" onValueChange={handleValueChange} />);
+    fireEvent.click(screen.getByRole('combobox'));
+    const cardOption = within(screen.getByRole('listbox')).getByRole('option', {
+      name: 'Plastik karta',
+    });
+
+    fireEvent.mouseDown(cardOption);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.mouseUp(cardOption);
+    fireEvent.click(cardOption);
+
+    expect(handleValueChange).toHaveBeenCalledOnce();
+    expect(handleValueChange).toHaveBeenCalledWith('card');
+  });
+
+  it('accepts pointer input and keyboard selection in the portal search field', async () => {
+    const handleValueChange = vi.fn();
+    render(
+      <Select
+        label="To‘lov usuli"
+        searchable
+        options={options}
+        value="all"
+        onValueChange={handleValueChange}
+      />,
+    );
+    const trigger = screen.getByRole('combobox');
+    fireEvent.click(trigger);
+    const search = screen.getByRole('textbox', { name: 'To‘lov usuli bo‘yicha qidirish' });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    fireEvent.mouseDown(search);
+    fireEvent.mouseUp(search);
+    fireEvent.click(search);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'a' } });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(handleValueChange).toHaveBeenCalledWith('cash');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('keeps Space available for search text and closes on an outside pointer', () => {
+    const handleValueChange = vi.fn();
+    render(<Select searchable options={options} value="all" onValueChange={handleValueChange} />);
+    fireEvent.click(screen.getByRole('combobox'));
+    const search = screen.getByRole('textbox', { name: 'Variantlarni qidirish' });
+
+    expect(fireEvent.keyDown(search, { key: ' ' })).toBe(true);
+    expect(handleValueChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   it('closes when pressing Escape key', async () => {
     render(<Select options={options} value="all" />);
     const trigger = screen.getByRole('combobox');

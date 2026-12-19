@@ -98,6 +98,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     const generatedId = useId();
     const selectId = id ?? label?.toLowerCase().replace(/\s+/g, '-') ?? generatedId;
     const containerRef = useRef<HTMLDivElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const hiddenSelectRef = useRef<HTMLSelectElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
@@ -279,7 +280,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     useEffect(() => {
       if (!isOpen) return;
       const handleClickOutside = (e: MouseEvent) => {
-        if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        const target = e.target as Node;
+        if (containerRef.current && !containerRef.current.contains(target) &&
+            !menuRef.current?.contains(target)) {
           setIsOpen(false);
           setSearchQuery('');
         }
@@ -338,8 +341,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     };
 
     // Keyboard navigation
-    const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement | HTMLInputElement>) => {
       if (disabled) return;
+      // Search text keeps its normal Space behavior; arrows and Enter navigate options.
+      if (e.key === ' ' && e.currentTarget instanceof HTMLInputElement) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         if (!isOpen) {
@@ -377,6 +382,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     const dropdownMenu = isOpen ? createPortal(
       <AnimatePresence>
         <motion.div
+          ref={menuRef}
           id={`${selectId}-listbox`}
           role="listbox"
           initial={{ opacity: 0, y: openUpward ? 4 : -4, scale: 0.98 }}
@@ -405,6 +411,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
                     setHighlightedIndex(0);
                   }}
                   placeholder="Qidirish..."
+                  aria-label={label ? `${label} bo‘yicha qidirish` : 'Variantlarni qidirish'}
+                  onKeyDown={handleTriggerKeyDown}
                   className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-warm-50/70 border border-warm-200/80 rounded-lg outline-none focus:border-brand-500 focus:bg-white focus:ring-1 focus:ring-brand-200 text-charcoal-900 placeholder:text-charcoal-400 transition-all"
                   onClick={e => e.stopPropagation()}
                 />

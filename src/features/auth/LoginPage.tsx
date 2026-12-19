@@ -24,12 +24,14 @@ import { useAuth, useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ROLE_REDIRECTS } from "./guards.constants";
+import { isValidUzbekPhone } from "@/utils/form-validation";
 
 const loginSchema = z.object({
-  phone: z.string().min(3, "Telefon raqamini kiriting"),
+  phone: z.string().trim().refine(isValidUzbekPhone, "Telefon raqamini kiriting. Misol: +998 90 123 45 67"),
   password: z
     .string()
-    .min(6, "Parol kamida 6 ta belgidan iborat bo‘lishi kerak"),
+    .min(1, "Parolni kiriting")
+    .max(128, "Parol 128 ta belgidan oshmasligi kerak"),
   rememberMe: z.boolean().optional(),
 });
 

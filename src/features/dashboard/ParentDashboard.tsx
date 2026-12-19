@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useStore } from "@/store";
 import { api } from "@/services/api";
-import { formatCurrency, formatDate, formatDateTime } from "@/utils";
+import { formatCurrency, formatDate, formatDateTime, getCenterDateString } from "@/utils";
 export function ParentDashboard() {
   const user = useStore((s) => s.currentUser);
   const allChildren = useStore((s) => s.children);
@@ -13,12 +13,13 @@ export function ParentDashboard() {
   const children = allChildren.filter((c) => c.parentId === parentProfileId);
   const ids = children.map((c) => c.id);
   const account = parentProfileId ? accounts[parentProfileId] : undefined;
+  const today = getCenterDateString();
   const upcoming = appointments
     .filter(
       (a) =>
         ids.includes(a.childId) &&
-        a.status !== "CANCELLED" &&
-        a.status !== "COMPLETED",
+        a.date >= today &&
+        ["SCHEDULED", "CONFIRMED", "IN_PROGRESS"].includes(a.status),
     )
     .sort(
       (a, b) =>

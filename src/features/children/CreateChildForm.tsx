@@ -3,6 +3,7 @@ import { useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { getCenterDateString } from "@/utils";
+import { isValidCalendarDate, isValidChildName } from "@/utils/form-validation";
 import type { Child } from "@/types";
 export function CreateChildForm({
   onSuccess,
@@ -31,10 +32,12 @@ export function CreateChildForm({
         e.preventDefault();
         if (busy) return;
         if (
-          name.trim().length < 2 ||
-          !birth ||
+          !isValidChildName(name) ||
+          !isValidCalendarDate(birth) ||
           birth > todayStr ||
-          !parent
+          !parent ||
+          address.trim().length > 500 ||
+          notes.trim().length > 5000
         ) {
           setError("Bola ismi, tug‘ilgan sana va ota-onani tekshiring.");
           return;
@@ -63,8 +66,8 @@ export function CreateChildForm({
       <Input
         label="To‘liq ism"
         required
-        minLength={2}
-        maxLength={150}
+        minLength={1}
+        maxLength={201}
         autoComplete="name"
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -108,6 +111,7 @@ export function CreateChildForm({
       </label>
       <Input
         label="Manzil (ixtiyoriy)"
+        maxLength={500}
         value={address}
         onChange={(e) => setAddress(e.target.value)}
       />

@@ -21,6 +21,7 @@ import {
   formatCurrencyCompact,
   formatDate,
   formatDateTime,
+  getCenterDateString,
   cn,
 } from "@/utils";
 import { Card, Avatar, Select, DatePicker } from "@/components/ui/primitives";
@@ -98,7 +99,7 @@ export function TransactionsPage() {
         if (typeFilter && t.type !== typeFilter) return false;
 
         // Date range
-        const tDate = (t.date || "").split("T")[0];
+        const tDate = t.date ? getCenterDateString(t.date) : "";
         if (dateFrom && tDate && tDate < dateFrom) return false;
         if (dateTo && tDate && tDate > dateTo) return false;
 

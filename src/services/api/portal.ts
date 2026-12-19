@@ -125,6 +125,15 @@ export class PortalApi {
     return { items: res.items, meta: res.meta };
   }
 
+  public async getMyTransactions(): Promise<Transaction[]> {
+    return getAllPages(
+      this.client,
+      "/parent/my-transactions",
+      { limit: 100 },
+      normalizeTransaction,
+    );
+  }
+
   public async getMyAttendancesPage(params?: {
     page?: number;
     limit?: number;

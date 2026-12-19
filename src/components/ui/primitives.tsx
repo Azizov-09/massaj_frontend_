@@ -1,5 +1,5 @@
 import { cn, getInitials, getAvatarColor } from '@/utils';
-import { forwardRef } from 'react';
+import { forwardRef, useId } from 'react';
 
 // ─── Badge ────────────────────────────────────────────────
 
@@ -115,7 +115,8 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, error, hint, leftAddon, rightAddon, id, required, ...props }, ref) => {
-    const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '-');
+    const generatedId = useId();
+    const inputId = id ?? generatedId;
     return (
       <div className="w-full">
         {label && (
@@ -152,7 +153,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
-        {error && <p id={`${inputId}-error`} className="mt-1 text-xs text-danger-main">{error}</p>}
+        {error && <p id={`${inputId}-error`} role="alert" className="mt-1 text-xs text-danger-main">{error}</p>}
         {hint && !error && <p id={`${inputId}-hint`} className="mt-1 text-xs text-charcoal-400">{hint}</p>}
       </div>
     );
@@ -175,7 +176,8 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ className, label, error, hint, id, required, ...props }, ref) => {
-    const taId = id ?? label?.toLowerCase().replace(/\s+/g, '-');
+    const generatedId = useId();
+    const taId = id ?? generatedId;
     return (
       <div className="w-full">
         {label && (
@@ -187,6 +189,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           id={taId}
           aria-invalid={!!error}
+          aria-describedby={error ? `${taId}-error` : hint ? `${taId}-hint` : undefined}
           required={required}
           className={cn(
             'w-full bg-white border rounded-[10px] px-3 py-2 text-sm text-charcoal-900 placeholder:text-charcoal-400 resize-y min-h-[80px]',
@@ -197,8 +200,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           )}
           {...props}
         />
-        {error && <p className="mt-1 text-xs text-danger-main">{error}</p>}
-        {hint && !error && <p className="mt-1 text-xs text-charcoal-400">{hint}</p>}
+        {error && <p id={`${taId}-error`} role="alert" className="mt-1 text-xs text-danger-main">{error}</p>}
+        {hint && !error && <p id={`${taId}-hint`} className="mt-1 text-xs text-charcoal-400">{hint}</p>}
       </div>
     );
   }

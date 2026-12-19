@@ -16,16 +16,16 @@ export function ServicesPage() {
   const [editing, setEditing] = useState<Service | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [duration, setDuration] = useState(30);
-  const [price, setPrice] = useState(0);
+  const [duration, setDuration] = useState("30");
+  const [price, setPrice] = useState("0");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const begin = (service?: Service) => {
     setEditing(service || null);
     setName(service?.name || "");
     setDescription(service?.description || "");
-    setDuration(service?.durationMinutes || 30);
-    setPrice(service?.price || 0);
+    setDuration(String(service?.durationMinutes ?? 30));
+    setPrice(String(service?.price ?? 0));
     setError("");
     setOpen(true);
   };
@@ -114,16 +114,25 @@ export function ServicesPage() {
         title={editing ? "Xizmatni tahrirlash" : "Xizmat qo‘shish"}
       >
         <form
+          noValidate
           className="space-y-4"
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy) return;
+            const durationValue = Number(duration);
+            const priceValue = Number(price);
             if (
-              !name.trim() ||
-              !Number.isInteger(duration) ||
-              duration < 1 ||
-              !Number.isSafeInteger(price) ||
-              price < 0
+              name.trim().length < 2 ||
+              name.trim().length > 160 ||
+              description.trim().length > 5000 ||
+              !duration.trim() ||
+              !Number.isInteger(durationValue) ||
+              durationValue < 1 ||
+              durationValue > 480 ||
+              !price.trim() ||
+              !Number.isSafeInteger(priceValue) ||
+              priceValue < 0 ||
+              priceValue > 2_000_000_000
             ) {
               setError("Nomi, davomiyligi va narxini tekshiring.");
               return;
@@ -134,8 +143,8 @@ export function ServicesPage() {
               const trimmedDesc = description.trim();
               const baseData = {
                 name: name.trim(),
-                durationMinutes: duration,
-                price,
+                durationMinutes: durationValue,
+                price: priceValue,
               };
               if (editing) {
                 await update(editing.id, {
@@ -159,13 +168,14 @@ export function ServicesPage() {
           <Input
             label="Xizmat nomi"
             required
-            maxLength={150}
+            minLength={2}
+            maxLength={160}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
           <Input
             label="Tavsif (ixtiyoriy)"
-            maxLength={500}
+            maxLength={5000}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
@@ -174,18 +184,20 @@ export function ServicesPage() {
             required
             type="number"
             min={1}
+            max={480}
             step={1}
             value={duration}
-            onChange={(e) => setDuration(Number(e.target.value))}
+            onChange={(e) => setDuration(e.target.value)}
           />
           <Input
             label="Bir seans narxi (so‘m)"
             required
             type="number"
             min={0}
+            max={2000000000}
             step={1}
             value={price}
-            onChange={(e) => setPrice(Number(e.target.value))}
+            onChange={(e) => setPrice(e.target.value)}
           />
           {editing && (
             <p className="text-sm text-charcoal-600">

@@ -281,6 +281,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setSubmitError(null);
     if (!formData.childId) {
       setIsShaking(true);
@@ -301,6 +302,11 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
     const fullNote = formData.recommendation.trim()
       ? `${formData.note.trim()}\n\n[Uy sharoitidagi tavsiya]: ${formData.recommendation.trim()}`
       : formData.note.trim();
+
+    if (fullNote.length > 5000) {
+      setSubmitError("Kuzatuv qaydi va tavsiya birgalikda 5000 ta belgidan oshmasligi kerak.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -1299,7 +1305,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
           )}
         >
           {submitError && (
-            <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-danger-surface border-2 border-danger-main/40 text-danger-main text-xs font-medium shadow-xs">
+            <div role="alert" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-danger-surface border-2 border-danger-main/40 text-danger-main text-xs font-medium shadow-xs">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="flex-1">
                 <p className="font-semibold text-sm">{submitError}</p>
@@ -1326,6 +1332,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
           <Textarea
             label="Kuzatuv qaydi yoki muolaja dinamikasi"
             required
+            maxLength={5000}
             rows={4}
             placeholder="Bolaning mushak tonusi, passiv va faol harakatlari, reabilitatsiyadagi o'zgarishlar..."
             value={formData.note}
@@ -1334,6 +1341,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
 
           <Textarea
             label="Ota-ona uchun uy sharoitidagi mashq va tavsiyalar (ixtiyoriy)"
+            maxLength={5000}
             rows={2}
             placeholder="Uyda har kuni 10 daqiqa oyoq massaji yoki fitbolda mashqlar..."
             value={formData.recommendation}

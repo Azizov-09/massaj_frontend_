@@ -22,11 +22,11 @@ function ParentLedger() {
       if (api.workflow.parentLedgerEnabled) {
         return api.workflow.getMyTransactions(parentProfileId);
       }
-      const res = await api.portal.getMyTransactionsPage({ page: 1, limit: 100 });
-      if (res.items.some((row) => row.parentId !== parentProfileId)) {
+      const rows = await api.portal.getMyTransactions();
+      if (rows.some((row) => row.parentId !== parentProfileId)) {
         throw new Error("Hisob egasi tasdiqlanmadi.");
       }
-      return res.items;
+      return rows;
     };
     loadLedger()
       .then((value) => {

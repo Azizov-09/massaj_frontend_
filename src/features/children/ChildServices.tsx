@@ -3,7 +3,7 @@ import {
   clearPendingOperation,
   getPendingOperation,
 } from "@/services/pending-operation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useStore } from "@/store";
 import { api, formatApiErrorMessage } from "@/services/api";
 import { WORKFLOW_UNAVAILABLE } from "@/services/api/workflow";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Input } from "@/components/ui/primitives";
 import { formatCurrency } from "@/utils";
+import { isValidCalendarDate } from "@/utils/form-validation";
 import type { Child, ServiceAssignment } from "@/types";
 
 const weekdays = ["Yak", "Du", "Se", "Chor", "Pay", "Ju", "Shan"];
@@ -35,7 +36,7 @@ export function ChildServices({
   const [open, setOpen] = useState(false);
   const [extending, setExtending] = useState<ServiceAssignment | null>(null);
   const [serviceId, setServiceId] = useState("");
-  const [count, setCount] = useState(10);
+  const [count, setCount] = useState("10");
   const [date, setDate] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -45,6 +46,7 @@ export function ChildServices({
   const userId = useStore((s) => s.currentUser?.authUserId || s.currentUser?.id || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const serviceSelectId = useId();
   useEffect(() => {
     void load(child.id);
   }, [child.id, load]);
@@ -52,10 +54,13 @@ export function ChildServices({
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const countValue = Number(count);
     if (
-      !Number.isInteger(count) ||
-      count < 1 ||
-      (!extending && (!service || !date || !days.length))
+      !count.trim() ||
+      !Number.isSafeInteger(countValue) ||
+      countValue < 1 ||
+      (!extending && (!service || !isValidCalendarDate(date) || !days.length ||
+        (time !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))))
     ) {
       setError("Xizmat, seanslar soni va kunlarni tekshiring.");
       return;
@@ -63,14 +68,14 @@ export function ChildServices({
     const input = {
       childId: child.id,
       serviceId,
-      totalSessions: count,
+      totalSessions: countValue,
       startDate: date,
       workingDays: days,
       startTime: time || null,
     };
     const scope = extending ? "assignment-extend" : "assignment-create";
     const operationId = extending ? extending.id : `${child.id}:${serviceId}:${date}`;
-    const payload = extending ? { id: extending.id, count } : input;
+    const payload = extending ? { id: extending.id, count: countValue } : input;
     const existing = userId ? getPendingOperation(userId, scope, operationId) : null;
     if (existing && JSON.stringify(existing.payload) !== JSON.stringify(payload)) {
       clearPendingOperation(userId, scope, operationId);
@@ -84,7 +89,7 @@ export function ChildServices({
     setBusy(true);
     setError("");
     try {
-      if (extending) await extend(extending.id, count, op.idempotencyKey);
+      if (extending) await extend(extending.id, countValue, op.idempotencyKey);
       else await create(input, op.idempotencyKey);
       clearPendingOperation(userId || "anon", scope, operationId);
       setOpen(false);
@@ -118,7 +123,7 @@ export function ChildServices({
               setOpen(true);
               setServiceId("");
               setTime("");
-              setCount(10);
+              setCount("10");
               setError("");
             }}
           >
@@ -196,7 +201,7 @@ export function ChildServices({
               variant="secondary"
               onClick={() => {
                 setExtending(a);
-                setCount(1);
+                setCount("1");
                 setError("");
               }}
             >
@@ -210,12 +215,15 @@ export function ChildServices({
         onClose={close}
         title={extending ? "Qo‘shimcha seanslar" : "Xizmat biriktirish"}
       >
-        <form onSubmit={submit} className="space-y-4">
+        <form noValidate onSubmit={submit} className="space-y-4">
           {!extending && (
             <>
-              <label className="block text-sm font-semibold">
-                Xizmat
+              <div>
+                <label htmlFor={serviceSelectId} className="block text-sm font-semibold">
+                  Xizmat
+                </label>
                 <select
+                  id={serviceSelectId}
                   required
                   value={serviceId}
                   onChange={(e) => setServiceId(e.target.value)}
@@ -228,7 +236,7 @@ export function ChildServices({
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
               {service && (
                 <p className="rounded-lg bg-warm-50 p-3">
                   {service.durationMinutes} daqiqa ·{" "}
@@ -244,7 +252,7 @@ export function ChildServices({
             step={1}
             required
             value={count}
-            onChange={(e) => setCount(Number(e.target.value))}
+            onChange={(e) => setCount(e.target.value)}
           />
           {!extending && (
             <>

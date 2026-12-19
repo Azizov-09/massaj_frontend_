@@ -3,8 +3,8 @@
 > Bolalar massaj va reabilitatsiya markazi axborot va boshqaruv tizimi.
 
 ## Asosiy Havolalar
-- [Landing Sahifa](https://massaj-frontent.vercel.app/landing): Klinika xizmatlari, mutaxassislar va qabulga yozilish
-- [Tizimga Kirish](https://massaj-frontent.vercel.app/login): Shifokorlar, ota-onalar va ma'muriyat uchun portal
+- [Bosh manzil](https://massaj-crm-uz.vercel.app/): Tizimga kirish sahifasiga yo‘naltiradi
+- [Tizimga Kirish](https://massaj-crm-uz.vercel.app/login): Markaz egasi, ota-onalar va ma'muriyat uchun portal
 
 ## Imkoniyatlar
 - Bolalar salomatligi va reabilitatsiya kursi tahlili

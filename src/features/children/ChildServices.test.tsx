@@ -76,3 +76,27 @@ it("shows independent service counts to a parent without assignment controls", a
     screen.queryByRole("button", { name: "Seans qo‘shish" }),
   ).not.toBeInTheDocument();
 });
+
+it("clears session counts without restoring zero and validates before creating or extending", async () => {
+  vi.mocked(api.workflow.getAssignments).mockResolvedValue([assignment]);
+  const create = vi.spyOn(api.workflow, "createAssignment").mockResolvedValue(assignment);
+  const extend = vi.spyOn(api.workflow, "extendAssignment").mockResolvedValue(assignment);
+  render(<ChildServices child={child} canManage />);
+  fireEvent.click(screen.getByRole("button", { name: "Xizmat biriktirish" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Xizmat" }), { target: { value: service.id } });
+  const count = screen.getByRole("spinbutton", { name: "Seanslar soni" });
+  fireEvent.change(count, { target: { value: "" } });
+  expect(count).toHaveValue(null);
+  fireEvent.submit(count.closest("form")!);
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Bekor qilish" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Seans qo‘shish" }));
+  const additional = screen.getByRole("spinbutton", { name: "Qo‘shiladigan seanslar soni" });
+  fireEvent.change(additional, { target: { value: "" } });
+  expect(additional).toHaveValue(null);
+  fireEvent.submit(additional.closest("form")!);
+  expect(extend).not.toHaveBeenCalled();
+  fireEvent.change(additional, { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+  await waitFor(() => expect(extend).toHaveBeenCalledWith(assignment.id, 2, expect.any(String)));
+});

@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════
 //  Sidebar Navigation
 // ═══════════════════════════════════════════════════════
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { LayoutDashboard, Users, Baby, ClipboardList, Wallet, FileText, Bell, Settings, ChevronLeft, ChevronRight, LogOut, User, Heart, TrendingUp, X } from "lucide-react";
@@ -123,6 +123,52 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
+  const mobileDrawerRef = useRef<HTMLElement>(null);
+  const mobileCloseRef = useRef(onMobileClose);
+  useEffect(() => {
+    mobileCloseRef.current = onMobileClose;
+  }, [onMobileClose]);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const drawer = mobileDrawerRef.current;
+    if (!drawer) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusable = () => Array.from(drawer.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    ));
+    (focusable()[0] || drawer).focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        mobileCloseRef.current?.();
+      } else if (event.key === "Tab") {
+        const elements = focusable();
+        const first = elements[0];
+        const last = elements[elements.length - 1];
+        if (!first || !last) {
+          event.preventDefault();
+          drawer.focus();
+        } else if (!drawer.contains(document.activeElement) || document.activeElement === drawer) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [mobileOpen]);
   const { currentUser, logout } = useAuth();
   const { collapsed, toggle } = useSidebar();
   const navigate = useNavigate();
@@ -190,7 +236,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         {isMobile ? (
           <button
             onClick={onMobileClose}
-            className="ml-auto w-9 h-9 flex items-center justify-center rounded-[8px] text-charcoal-400 hover:text-charcoal-700 hover:bg-warm-100 active:bg-warm-200 transition-colors cursor-pointer"
+            className="ml-auto w-11 h-11 flex items-center justify-center rounded-[8px] text-charcoal-400 hover:text-charcoal-700 hover:bg-warm-100 active:bg-warm-200 transition-colors cursor-pointer"
             aria-label="Yopish"
           >
             <X className="w-5 h-5" />
@@ -253,7 +299,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                   cn(
                     "flex items-center gap-2.5 rounded-[10px] font-medium transition-all duration-150 relative group",
                     isMobile
-                      ? "min-h-[42px] px-3 py-2.5 text-sm"
+                      ? "min-h-11 px-3 py-2.5 text-sm"
                       : "px-2.5 py-2 text-sm",
                     !isMobile && collapsed && "justify-center px-2",
                     isActive
@@ -374,6 +420,11 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
               aria-hidden
             />
             <motion.aside
+              ref={mobileDrawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Asosiy menyu"
+              tabIndex={-1}
               initial={{ x: -300 }}
               animate={{ x: 0 }}
               exit={{ x: -300 }}

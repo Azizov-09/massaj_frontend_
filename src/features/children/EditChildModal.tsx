@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { getCenterDateString } from "@/utils";
+import { isValidCalendarDate, isValidChildName } from "@/utils/form-validation";
 import type { Child } from "@/types";
 export function EditChildModal({
   child,
@@ -50,6 +51,17 @@ function EditForm({
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
+        if (
+          !isValidChildName(name) ||
+          !isValidCalendarDate(birth) ||
+          birth > getCenterDateString() ||
+          !parent ||
+          address.trim().length > 500 ||
+          notes.trim().length > 5000
+        ) {
+          setError("Bola ismi, tug‘ilgan sana va ota-onani tekshiring.");
+          return;
+        }
         setBusy(true);
         setError("");
         try {
@@ -72,8 +84,9 @@ function EditForm({
       <Input
         label="To‘liq ism"
         required
-        minLength={2}
-        maxLength={150}
+        minLength={1}
+        maxLength={201}
+        autoComplete="name"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -115,6 +128,7 @@ function EditForm({
       </label>
       <Input
         label="Manzil"
+        maxLength={500}
         value={address}
         onChange={(e) => setAddress(e.target.value)}
       />

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { AppRouter } from './router';
 import { useStore } from './store';
 
@@ -12,5 +13,9 @@ export default function App() {
     return () => window.removeEventListener('auth:session-expired', handleSessionExpired);
   }, []);
 
-  return <AppRouter />;
+  return (
+    <MotionConfig reducedMotion="user">
+      <AppRouter />
+    </MotionConfig>
+  );
 }

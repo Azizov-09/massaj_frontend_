@@ -254,6 +254,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setSubmitError(null);
     const finalSpecialistId = ownerSpecialistId;
     if (!formData.childId || !finalSpecialistId) {
@@ -267,6 +268,11 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
       setIsShaking(true);
       setTimeout(() => setIsShaking(false), 600);
       setSubmitError("Professional kuzatuv va xulosani yozish majburiy.");
+      return;
+    }
+
+    if (formData.professionalObservation.length > 5000) {
+      setSubmitError("Professional kuzatuv va xulosa 5000 ta belgidan oshmasligi kerak.");
       return;
     }
 
@@ -1213,7 +1219,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
           )}
         >
           {submitError && (
-            <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-danger-surface border-2 border-danger-main/40 text-danger-main text-xs font-medium shadow-xs">
+            <div role="alert" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-danger-surface border-2 border-danger-main/40 text-danger-main text-xs font-medium shadow-xs">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="flex-1">
                 <p className="font-semibold text-sm">{submitError}</p>
@@ -1286,6 +1292,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
           <Textarea
             label="Professional kuzatuv va xulosa"
             required
+            maxLength={5000}
             rows={3}
             placeholder="Bolaning harakat faolligi, tonusdagi o‘zgarishlar va seansdagi xulq-atvori..."
             value={formData.professionalObservation}

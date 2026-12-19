@@ -10,7 +10,7 @@ import { api, ApiError, formatApiErrorMessage } from "@/services/api";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
-import { formatCurrency, formatDateTime, getPaymentMethodLabel } from "@/utils";
+import { formatCurrency, formatDateTime, getCenterDateString, getPaymentMethodLabel } from "@/utils";
 import type { Payment, PaymentMethod } from "@/types";
 export function PaymentsPage() {
   const user = useStore((s) => s.currentUser);
@@ -55,8 +55,8 @@ export function PaymentsPage() {
       (p) =>
         (user?.role !== "PARENT" || p.parentId === parentKey) &&
         (!methodFilter || p.method === methodFilter) &&
-        (!from || p.date.slice(0, 10) >= from) &&
-        (!to || p.date.slice(0, 10) <= to) &&
+        (!from || getCenterDateString(p.date) >= from) &&
+        (!to || getCenterDateString(p.date) <= to) &&
         `${parents.find((a) => a.id === p.parentId)?.fullName || p.parentName || ""} ${p.notes || ""} ${p.id}`
           .toLowerCase()
           .includes(search.toLowerCase()),
@@ -129,6 +129,7 @@ export function PaymentsPage() {
       )}
       {canManage && (
         <form
+          noValidate
           className="rounded-xl bg-white border border-warm-200 p-5 space-y-4"
           onSubmit={async (e) => {
             e.preventDefault();
@@ -136,11 +137,16 @@ export function PaymentsPage() {
             const value = Number(amount);
             if (
               !parentId ||
+              !amount.trim() ||
               !Number.isSafeInteger(value) ||
               value <= 0 ||
               value > 2_000_000_000
             ) {
               setError("Ota-onani va to‘lov summasini tekshiring.");
+              return;
+            }
+            if (note.trim().length > 1000) {
+              setError("Izoh 1000 ta belgidan oshmasligi kerak.");
               return;
             }
             const nextPayload = {

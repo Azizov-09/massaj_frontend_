@@ -1652,9 +1652,9 @@ export const useStore = create<Store>()(
       updateClinicSettings: async (settings) => {
         try {
           await api.platform.updateSettings({
-            centerName: settings.clinicName,
-            phone: settings.phone,
-            address: settings.address,
+            centerName: settings.clinicName?.trim(),
+            ...(settings.phone?.trim() ? { phone: settings.phone.trim() } : {}),
+            ...(settings.address?.trim() ? { address: settings.address.trim() } : {}),
             workingHours:
               settings.workStart || settings.workEnd
                 ? {

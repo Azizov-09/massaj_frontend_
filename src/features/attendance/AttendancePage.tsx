@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { formatCurrency, formatDateTime, getCenterDateString } from "@/utils";
+import { isValidCalendarDate } from "@/utils/form-validation";
 import type { Appointment } from "@/types";
 export function AttendancePage() {
   const user = useStore((s) => s.currentUser);
@@ -197,7 +198,6 @@ export function AttendancePage() {
         <Input
           label="Sana"
           type="date"
-          required
           value={date}
           onChange={(e) => {
             if (e.target.value) setDate(e.target.value);
@@ -401,6 +401,7 @@ export function AttendancePage() {
         }
       >
         <form
+          noValidate
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
@@ -411,8 +412,13 @@ export function AttendancePage() {
               startTime: time || null,
               rescheduledFrom: rescheduledFrom || undefined,
             };
-            if (!childId || !assignmentId || !newDate) {
-              setError("Bola, biriktirilgan xizmat va sanani tanlang.");
+            if (
+              !childId ||
+              !assignmentId ||
+              !isValidCalendarDate(newDate) ||
+              (time !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+            ) {
+              setError("Bola, biriktirilgan xizmat, sana va vaqtni tekshiring.");
               return;
             }
             void runCreate(
