@@ -20,7 +20,7 @@ export function WorkspaceTabs({
       <div
         role="tablist"
         aria-label="Bo‘limlar"
-        className="flex flex-wrap gap-2 border-b border-warm-200 px-4 pt-4"
+        className="flex flex-nowrap gap-2 overflow-x-auto touch-scroll-x scrollbar-thin border-b border-warm-200 px-4 pt-4"
       >
         {tabs.map((tab, index) => (
           <button
@@ -30,7 +30,7 @@ export function WorkspaceTabs({
             aria-selected={tab.id === selected.id}
             aria-controls={`${prefix}-panel`}
             tabIndex={tab.id === selected.id ? 0 : -1}
-            className={`min-h-11 px-4 border-b-2 font-semibold text-sm ${tab.id === selected.id ? "border-brand-500 text-brand-600" : "border-transparent text-charcoal-600"}`}
+            className={`min-h-11 shrink-0 whitespace-nowrap px-4 border-b-2 font-semibold text-sm ${tab.id === selected.id ? "border-brand-500 text-brand-600" : "border-transparent text-charcoal-600"}`}
             onClick={() => choose(tab.id)}
             onKeyDown={(event) => {
               let next = index;

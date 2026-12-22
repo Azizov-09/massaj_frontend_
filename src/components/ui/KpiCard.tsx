@@ -103,7 +103,7 @@ export function KpiCard({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
             className={cn(
-              'font-extrabold text-charcoal-900 tabular-nums tracking-tight leading-none shrink-0 block',
+              'font-extrabold text-charcoal-900 tabular-nums tracking-tight leading-tight min-w-0 max-w-full break-words block',
               size === 'sm' ? 'text-sm sm:text-lg' : size === 'lg' ? 'text-xl sm:text-3xl' : 'text-[16px] xs:text-[18px] sm:text-2xl'
             )}
             title={typeof value === 'number' && format === 'currency' ? `${value.toLocaleString('uz-UZ')} so'm` : String(value)}
@@ -178,7 +178,7 @@ export function PageHeader({ title, description, icon, actions, className }: Pag
         </div>
       </div>
       {actions && (
-        <div className="flex w-full sm:w-auto items-center justify-center sm:justify-end gap-2 flex-shrink-0 [&>*]:w-full sm:[&>*]:w-auto">
+        <div className="flex w-full flex-col items-stretch justify-center gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end sm:flex-shrink-0 [&>*]:w-full sm:[&>*]:w-auto">
           {actions}
         </div>
       )}

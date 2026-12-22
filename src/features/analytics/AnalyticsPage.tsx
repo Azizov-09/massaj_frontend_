@@ -130,7 +130,7 @@ export function AnalyticsPage() {
           </Button>
         </div>
       )}
-      <div className="grid sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3">
         {[
           ["Kassa tushumi", financialValue(result?.revenue?.cashReceipts)],
           ["Bajarilgan xizmatlar haqi (sof)", financialValue(result?.revenue?.netPerformedServiceFees)],

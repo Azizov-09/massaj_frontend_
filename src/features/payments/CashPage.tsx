@@ -47,7 +47,7 @@ function FamilyBalancesTab() {
                     To‘ldirish →
                   </Link>
                 </div>
-                <div className="flex items-center justify-between text-sm pt-1 border-t border-warm-100">
+                <div className="flex flex-col gap-1 border-t border-warm-100 pt-2 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                   <span className="text-emerald-700 font-semibold">
                     Depozit: {acct ? formatCurrency(acct.balance) : "Tasdiqlanmagan"}
                   </span>

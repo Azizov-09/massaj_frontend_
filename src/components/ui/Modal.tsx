@@ -190,7 +190,7 @@ function ModalDialogFrame({
         </div>
         {/* Footer */}
         {footer && (
-          <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-warm-100 bg-warm-50/50 rounded-b-[16px] flex flex-wrap items-center justify-end gap-2 flex-shrink-0">
+          <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-warm-100 bg-warm-50/50 rounded-b-[16px] flex flex-wrap items-center justify-center sm:justify-end gap-2 flex-shrink-0">
             {footer}
           </div>
         )}

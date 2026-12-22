@@ -136,7 +136,7 @@ export function SuperAdminDashboard() {
           bolalar, xizmatlar va to‘lovlar tarixi bilan ishlash mumkin.
         </p>
       )}
-      <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
         {stats.map(([label, value, hint]) => (
           <article
             key={label}
