@@ -341,6 +341,45 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
     expect(formatApiErrorMessage(caughtError)).not.toContain("req-owner-123");
   });
 
+  it("preserves the endpoint-specific message for generic unauthorized responses", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      headers: new Headers(),
+      json: async () => ({
+        statusCode: 401,
+        code: "UNAUTHORIZED",
+        message: "Invalid phone or password",
+      }),
+    }) as unknown as typeof fetch;
+
+    let caughtError: unknown;
+    try {
+      await api.auth.login({
+        phone: "+998900000000",
+        password: "test-only-password",
+      });
+    } catch (error) {
+      caughtError = error;
+    }
+
+    expect(caughtError).toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Telefon raqami yoki parol noto'g'ri.",
+    });
+    expect(formatApiErrorMessage(caughtError)).toBe(
+      "Telefon raqami yoki parol noto'g'ri.",
+    );
+    expect(
+      formatApiErrorMessage(
+        new ApiError("Sessiya tugagan. Qayta tizimga kiring.", 401, undefined, {
+          code: "UNAUTHORIZED",
+        }),
+      ),
+    ).toBe("Sessiya tugagan. Qayta tizimga kiring.");
+  });
+
   it.each([
     ["VERSION_CONFLICT", "Ma'lumot boshqa foydalanuvchi tomonidan o'zgartirilgan"],
     ["SCHEDULE_CONFLICT", "Tanlangan vaqt band"],

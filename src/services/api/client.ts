@@ -38,6 +38,10 @@ export class ApiError extends Error {
 export function formatApiErrorMessage(error: unknown): string {
   if (!error) return "Noma'lum xatolik yuz berdi.";
   if (error instanceof ApiError) {
+    if (error.status === 401 && error.message.trim()) {
+      return error.message;
+    }
+
     const friendlyCodeMessages: Record<string, string> = {
       VALIDATION_ERROR: "Kiritilgan ma'lumotlar noto'g'ri. Maydonlarni tekshiring.",
       INVALID_DATE: "Sana noto'g'ri yoki mavjud emas.",
