@@ -22,6 +22,8 @@ export function AttendancePage() {
   const services = useStore((s) => s.services);
   const attendance = useStore((s) => s.attendance);
   const assignments = useStore((s) => s.serviceAssignments);
+  const assignmentsLoading = useStore((s) => s.assignmentsLoading);
+  const assignmentsError = useStore((s) => s.assignmentsError);
   const loadAssignments = useStore((s) => s.fetchServiceAssignments);
   const save = useStore((s) => s.saveReception);
   const commit = useStore((s) => s.commitReception);
@@ -35,6 +37,12 @@ export function AttendancePage() {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState(initialNew);
   const [childId, setChildId] = useState(initialNew ? initialChild : "");
+  const availableAssignments = assignments.filter(
+    (assignment) =>
+      assignment.childId === childId &&
+      assignment.status === "ACTIVE" &&
+      assignment.completedSessions < assignment.totalSessions,
+  );
   const [assignmentId, setAssignmentId] = useState("");
   const [newDate, setNewDate] = useState(date);
   const [time, setTime] = useState("");
@@ -431,7 +439,7 @@ export function AttendancePage() {
             Bola
             <select
               required
-              disabled={Boolean(rescheduledFrom)}
+              disabled={Boolean(rescheduledFrom) || assignmentsLoading}
               className="block min-h-11 border rounded-lg p-2 w-full mt-1"
               value={childId}
               onChange={(e) => {
@@ -460,14 +468,7 @@ export function AttendancePage() {
               onChange={(e) => setAssignmentId(e.target.value)}
             >
               <option value="">Xizmatni tanlang</option>
-              {assignments
-                .filter(
-                  (a) =>
-                    a.childId === childId &&
-                    a.status === "ACTIVE" &&
-                    a.completedSessions < a.totalSessions,
-                )
-                .map((a) => (
+              {availableAssignments.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.serviceName ||
                       services.find((s) => s.id === a.serviceId)?.name}{" "}
@@ -476,6 +477,32 @@ export function AttendancePage() {
                 ))}
             </select>
           </label>
+          {childId && assignmentsLoading && (
+            <p role="status" className="text-sm text-charcoal-600">
+              Biriktirilgan xizmatlar yuklanmoqda…
+            </p>
+          )}
+          {childId && assignmentsError && (
+            <div role="alert" className="space-y-2 text-danger-main">
+              <p>{assignmentsError}</p>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void loadAssignments(childId)}
+              >
+                Xizmatlarni qayta yuklash
+              </Button>
+            </div>
+          )}
+          {childId &&
+            !assignmentsLoading &&
+            !assignmentsError &&
+            availableAssignments.length === 0 && (
+              <p role="status" className="text-sm text-charcoal-600">
+                Bu bolaga faol xizmat biriktirilmagan yoki seanslari tugagan.
+                Davomatdan oldin xizmatni bolaning kartasida biriktiring.
+              </p>
+            )}
           <Input
             label="Qabul sanasi"
             type="date"

@@ -195,6 +195,10 @@ interface Actions {
 type Store = AuthState & DataState & UIState & Actions;
 
 let _dataMutationSeq = 0;
+let _assignmentRequestSeq = 0;
+const _latestAssignmentRequestByChild = new Map<string, number>();
+const _assignmentMutationSeqByChild = new Map<string, number>();
+const _activeAssignmentRequests = new Set<number>();
 const pendingNotificationUpdates = new Map<string, Promise<boolean>>();
 
 function confirmNotificationReadState(
@@ -342,6 +346,7 @@ export const useStore = create<Store>()(
           services: [],
           appointments: [],
           serviceAssignments: [],
+          assignmentsLoading: false,
           parentAccounts: {},
           accountsError: null,
           assignmentsError: null,
@@ -1309,36 +1314,77 @@ export const useStore = create<Store>()(
         }
       },
       fetchServiceAssignments: async (childId) => {
+        const requestId = ++_assignmentRequestSeq;
+        const sessionVersion = api.getSessionVersion();
+        const actorId =
+          get().currentUser?.authUserId || get().currentUser?.id || null;
+        const mutationSeq = _assignmentMutationSeqByChild.get(childId) ?? 0;
+        _latestAssignmentRequestByChild.set(childId, requestId);
+        _activeAssignmentRequests.add(requestId);
         set({ assignmentsLoading: true, assignmentsError: null });
         try {
           const rows = await api.workflow.getAssignments(childId);
+          const currentActorId =
+            get().currentUser?.authUserId || get().currentUser?.id || null;
+          if (
+            api.getSessionVersion() !== sessionVersion ||
+            currentActorId !== actorId ||
+            _latestAssignmentRequestByChild.get(childId) !== requestId ||
+            (_assignmentMutationSeqByChild.get(childId) ?? 0) !== mutationSeq
+          ) {
+            return;
+          }
           set((s) => ({
             serviceAssignments: [
               ...s.serviceAssignments.filter((a) => a.childId !== childId),
               ...rows,
             ],
+            assignmentsError: null,
           }));
         } catch (error) {
-          set({
-            assignmentsError:
-              error instanceof Error ? error.message : "Xizmatlar yuklanmadi",
-          });
+          const currentActorId =
+            get().currentUser?.authUserId || get().currentUser?.id || null;
+          if (
+            api.getSessionVersion() === sessionVersion &&
+            currentActorId === actorId &&
+            _latestAssignmentRequestByChild.get(childId) === requestId &&
+            (_assignmentMutationSeqByChild.get(childId) ?? 0) === mutationSeq
+          ) {
+            set({
+              assignmentsError:
+                error instanceof Error ? error.message : "Xizmatlar yuklanmadi",
+            });
+          }
         } finally {
-          set({ assignmentsLoading: false });
+          _activeAssignmentRequests.delete(requestId);
+          set({ assignmentsLoading: _activeAssignmentRequests.size > 0 });
         }
       },
       createServiceAssignment: async (data, key) => {
         const user = get().currentUser;
         if (!user || !["SUPER_ADMIN", "ADMIN"].includes(user.role))
           throw new Error("Ruxsat yo‘q");
+        const actorId = user.authUserId || user.id;
+        const sessionVersion = api.getSessionVersion();
         const item = await api.workflow.createAssignment(data, key);
+        const currentUser = get().currentUser;
+        if (
+          api.getSessionVersion() !== sessionVersion ||
+          (currentUser?.authUserId || currentUser?.id) !== actorId
+        )
+          throw new Error("Sessiya o‘zgardi. Natijani qayta yuklab tekshiring.");
         if (item.childId !== data.childId || item.serviceId !== data.serviceId)
           throw new Error("Server boshqa xizmatni qaytardi");
+        _assignmentMutationSeqByChild.set(
+          data.childId,
+          (_assignmentMutationSeqByChild.get(data.childId) ?? 0) + 1,
+        );
         set((s) => ({
           serviceAssignments: [
             ...s.serviceAssignments.filter((a) => a.id !== item.id),
             item,
           ],
+          assignmentsError: null,
         }));
         await get().fetchInitialData();
         return item;

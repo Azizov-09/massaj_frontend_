@@ -1,4 +1,4 @@
-import type { ApiClient } from './client';
+import { ApiError, type ApiClient } from './client';
 import type { CreateServiceDto, UpdateServiceDto } from './types';
 import type { Service } from '@/types';
 
@@ -20,7 +20,21 @@ export class ServicesApi {
 
   public async getAll(params?: { status?: string }): Promise<Service[]> {
     const res = await this.client.get<any>('/services', params);
-    const list = Array.isArray(res) ? res : res?.data || res?.items || [];
+    const list = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.items)
+          ? res.items
+          : null;
+    if (!list) {
+      throw new ApiError(
+        "Xizmatlar ro'yxati serverdan to'liq kelmadi. Qayta yuklang.",
+        502,
+        res,
+        { code: 'INVALID_SERVICE_LIST' },
+      );
+    }
     return list.map(normalizeService);
   }
 

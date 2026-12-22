@@ -35,15 +35,114 @@ describe('Cookie authentication concurrency and session boundaries', () => {
       : Promise.resolve(reply(200, { loaded: true })));
     vi.stubGlobal('fetch', fetchMock);
 
-    const requests = [client.get('/children'), client.get('/parents'), client.get('/services')];
+    const endpoints = [
+      '/children', '/parents', '/services', '/appointments', '/settings',
+      '/notifications', '/analytics', '/payments', '/transactions', '/reports',
+    ];
+    const requests = endpoints.map((endpoint) => client.get(endpoint));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     refresh.resolve(reply(200, { accessToken: validToken('restored') }));
-    await expect(Promise.all(requests)).resolves.toEqual([
-      { loaded: true }, { loaded: true }, { loaded: true },
-    ]);
+    await expect(Promise.all(requests)).resolves.toEqual(
+      endpoints.map(() => ({ loaded: true })),
+    );
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
     for (const [, init] of (fetchMock.mock.calls as unknown as [string, RequestInit][])) {
       expect(init.credentials).toBe('include');
+    }
+  });
+
+  it('shares a rotated access token between tabs while holding the origin refresh lock', async () => {
+    const originalBroadcastChannel = window.BroadcastChannel;
+    const originalLocks = window.navigator.locks;
+    const instances = new Map<string, Set<FakeBroadcastChannel>>();
+
+    class FakeBroadcastChannel {
+      onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+
+      constructor(private readonly name: string) {
+        const channels = instances.get(name) ?? new Set<FakeBroadcastChannel>();
+        channels.add(this);
+        instances.set(name, channels);
+      }
+
+      postMessage(data: unknown) {
+        for (const channel of instances.get(this.name) ?? []) {
+          if (channel !== this) queueMicrotask(() => channel.onmessage?.({ data } as MessageEvent));
+        }
+      }
+
+      close() {
+        instances.get(this.name)?.delete(this);
+      }
+    }
+
+    const lockTails = new Map<string, Promise<void>>();
+    const locks = {
+      request: async <T>(name: string, _options: unknown, callback: () => Promise<T>) => {
+        const previous = lockTails.get(name) ?? Promise.resolve();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        lockTails.set(name, previous.then(() => gate));
+        await previous;
+        try {
+          return await callback();
+        } finally {
+          release();
+        }
+      },
+    };
+
+    Object.defineProperty(window, 'BroadcastChannel', {
+      configurable: true,
+      value: FakeBroadcastChannel,
+    });
+    Object.defineProperty(window.navigator, 'locks', {
+      configurable: true,
+      value: locks,
+    });
+
+    try {
+      const firstClient = new ApiClient('/api/v1');
+      const secondClient = new ApiClient('/api/v1');
+      const refresh = deferred<Response>();
+      const newToken = validToken('same-clinic-user');
+      const fetchMock = vi.fn((url: string) => url.endsWith('/auth/refresh')
+        ? refresh.promise
+        : Promise.resolve(reply(200, { url })));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const firstRequest = firstClient.get('/children');
+      const secondRequest = secondClient.get('/services');
+      await vi.waitFor(() => {
+        expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
+      });
+      refresh.resolve(reply(200, { accessToken: newToken }));
+
+      await expect(Promise.all([firstRequest, secondRequest])).resolves.toEqual([
+        { url: '/api/v1/children' },
+        { url: '/api/v1/services' },
+      ]);
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
+      expect(secondClient.getToken()).toBe(newToken);
+
+      const expiredInPeer = vi.fn();
+      window.addEventListener('auth:session-expired', expiredInPeer);
+      secondClient.setToken(validToken('another-account'));
+      await vi.waitFor(() => expect(firstClient.getToken()).toBeNull());
+      expect(expiredInPeer).toHaveBeenCalledOnce();
+      window.removeEventListener('auth:session-expired', expiredInPeer);
+
+      (firstClient as any).authChannel?.close();
+      (secondClient as any).authChannel?.close();
+    } finally {
+      Object.defineProperty(window, 'BroadcastChannel', {
+        configurable: true,
+        value: originalBroadcastChannel,
+      });
+      Object.defineProperty(window.navigator, 'locks', {
+        configurable: true,
+        value: originalLocks,
+      });
     }
   });
 

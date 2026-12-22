@@ -147,10 +147,100 @@ export class ApiClient {
   private refreshPromise: Promise<string | null> | null = null;
   private sessionVersion = 0;
   private refreshAllowed = true;
+  private readonly authChannel: BroadcastChannel | null;
+  private readonly tokenRefreshWaiters = new Set<() => void>();
+  private lastPeerRefreshStartedAt = 0;
+  private readonly authChannelId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random()}`;
 
   constructor(baseUrl: string = BASE_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.purgeLegacyTokenStorage();
+    this.authChannel = this.createAuthChannel();
+  }
+
+  private createAuthChannel(): BroadcastChannel | null {
+    if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') {
+      return null;
+    }
+
+    try {
+      const channel = new window.BroadcastChannel(`massaj-crm-auth:${this.baseUrl}`);
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        this.handleAuthChannelMessage(event.data);
+      };
+      return channel;
+    } catch {
+      return null;
+    }
+  }
+
+  private broadcastAuthMessage(message: { type: 'session-changed' | 'session-expired' | 'refresh-started' | 'token-refreshed'; token?: string }): void {
+    this.authChannel?.postMessage({ ...message, source: this.authChannelId });
+  }
+
+  private handleAuthChannelMessage(value: unknown): void {
+    if (!value || typeof value !== 'object') return;
+    const message = value as { source?: unknown; type?: unknown; token?: unknown };
+    if (message.source === this.authChannelId) return;
+
+    if (message.type === 'session-changed' || message.type === 'session-expired') {
+      this.clearSession(false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('auth:session-expired'));
+      }
+      return;
+    }
+
+    if (message.type === 'refresh-started') {
+      this.lastPeerRefreshStartedAt = Date.now();
+      for (const wake of this.tokenRefreshWaiters) wake();
+      return;
+    }
+
+    if (message.type !== 'token-refreshed' || typeof message.token !== 'string' || !this.refreshAllowed) {
+      return;
+    }
+
+    const currentSubject = this.getTokenSubject(this.token);
+    const refreshedSubject = this.getTokenSubject(message.token);
+    if (currentSubject && refreshedSubject && currentSubject !== refreshedSubject) {
+      this.clearSession(false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('auth:session-expired'));
+      }
+      return;
+    }
+
+    this.token = message.token;
+    for (const wake of this.tokenRefreshWaiters) wake();
+  }
+
+  private getTokenSubject(token: string | null): string | null {
+    if (!token) return null;
+    try {
+      const payload = token.split('.')[1];
+      if (!payload) return null;
+      const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+      const subject = decoded?.sub ?? decoded?.userId ?? decoded?.id;
+      return typeof subject === 'string' ? subject : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private clearSession(broadcast: boolean): void {
+    const hadSession = this.refreshAllowed || this.token !== null;
+    this.sessionVersion += 1;
+    this.token = null;
+    this.refreshAllowed = false;
+    this.purgeLegacyTokenStorage();
+    for (const wake of this.tokenRefreshWaiters) wake();
+    if (broadcast && hadSession) {
+      this.broadcastAuthMessage({ type: 'session-expired' });
+    }
   }
 
   private purgeLegacyTokenStorage() {
@@ -166,12 +256,14 @@ export class ApiClient {
   }
 
   public setToken(token: string | null) {
+    if (!token) {
+      this.clearSession(true);
+      return;
+    }
     this.sessionVersion += 1;
     this.token = token;
     this.refreshAllowed = true;
-    if (!token) {
-      this.purgeLegacyTokenStorage();
-    }
+    this.broadcastAuthMessage({ type: 'session-changed' });
   }
 
   public getToken(): string | null {
@@ -183,10 +275,7 @@ export class ApiClient {
   }
 
   public invalidateSession(): void {
-    this.sessionVersion += 1;
-    this.token = null;
-    this.refreshAllowed = false;
-    this.purgeLegacyTokenStorage();
+    this.clearSession(true);
   }
 
   public async waitForPendingRefresh(): Promise<void> {
@@ -269,65 +358,127 @@ export class ApiClient {
     }
 
     const sessionVersion = this.sessionVersion;
-    this.refreshPromise = (async () => {
-      const refreshUrl = this.buildUrl('/auth/refresh');
-      try {
-        // Refresh rotates a credential. A gateway/network failure cannot prove
-        // that rotation did not commit, so never replay this POST automatically.
-        const res = await this.fetchWithTimeout(refreshUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          credentials: 'include', // Send HttpOnly refresh_token cookie
-          body: JSON.stringify({}),
-        });
-
-        // A late refresh must never resurrect logout or replace another login.
-        if (this.sessionVersion !== sessionVersion) return null;
-
-        if (res.ok) {
-          const data = await res.json();
-          if (this.sessionVersion !== sessionVersion) return null;
-          const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
-          if (typeof newAccess === 'string' && newAccess) {
-            this.token = newAccess;
-            return newAccess;
-          }
-          throw new ApiError("Sessiya javobi serverdan tasdiqlanmadi. Qayta tizimga kiring.", 502, undefined, { code: 'INVALID_REFRESH_RESPONSE' });
-        }
-
-        if (res.status === 401 || res.status === 403) {
-          // Token refresh rejected or expired: cleanly terminate session.
-          this.token = null;
-          this.refreshAllowed = false;
-          this.setRefreshToken(null);
-          if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
-            window.dispatchEvent(new CustomEvent('auth:session-expired'));
-          }
-          return null;
-        }
-
-        throw new ApiError("Sessiyani tekshirib bo'lmadi. Birozdan so'ng qayta tekshiring yoki tizimga qayta kiring.", res.status, undefined, { code: 'REFRESH_UNAVAILABLE' });
-      } catch (error) {
-        if (this.sessionVersion !== sessionVersion) return null;
-        if (error instanceof ApiError) throw error;
-        const timedOut = Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'AbortError');
-        throw new ApiError(
-          timedOut
-            ? "Sessiyani tekshirish vaqti tugadi. Qayta tekshiring yoki tizimga qayta kiring."
-            : "Sessiyani tekshirishda ulanish uzildi. Internetni tekshirib qayta urining.",
-          timedOut ? 504 : 0,
-          undefined,
-          { code: timedOut ? 'REFRESH_TIMEOUT' : 'REFRESH_NETWORK_ERROR' },
-        );
+    const startingToken = this.token;
+    this.broadcastAuthMessage({ type: 'refresh-started' });
+    this.refreshPromise = this.withRefreshLock(async () => {
+      if (this.sessionVersion !== sessionVersion || !this.refreshAllowed) return null;
+      if (
+        this.authChannel &&
+        Date.now() - this.lastPeerRefreshStartedAt <= 200
+      ) {
+        await this.waitForCrossTabRefresh(startingToken, sessionVersion);
       }
-    })().finally(() => {
+      if (this.sessionVersion !== sessionVersion || !this.refreshAllowed) return null;
+      // A different tab may have completed the rotation while this request was
+      // waiting for the origin-wide Web Lock. Reuse its access token.
+      if (this.token && this.token !== startingToken && !this.isTokenExpired(this.token)) {
+        return this.token;
+      }
+
+      return this.refreshFromServer(sessionVersion);
+    }).finally(() => {
       this.refreshPromise = null;
     });
 
     return this.refreshPromise;
+  }
+
+  private async waitForCrossTabRefresh(
+    startingToken: string | null,
+    sessionVersion: number,
+  ): Promise<void> {
+    if (
+      !this.authChannel ||
+      this.sessionVersion !== sessionVersion ||
+      Date.now() - this.lastPeerRefreshStartedAt > 200
+    ) return;
+    if (this.token && this.token !== startingToken && !this.isTokenExpired(this.token)) return;
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.tokenRefreshWaiters.delete(checkForToken);
+        resolve();
+      };
+      const checkForToken = () => {
+        if (
+          this.sessionVersion !== sessionVersion ||
+          !this.refreshAllowed ||
+          (this.token && this.token !== startingToken && !this.isTokenExpired(this.token))
+        ) {
+          finish();
+        }
+      };
+      const timer = setTimeout(finish, 50);
+      this.tokenRefreshWaiters.add(checkForToken);
+    });
+  }
+
+  private async withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+    if (typeof window === 'undefined' || !window.navigator.locks) return operation();
+    return window.navigator.locks.request(`massaj-crm:refresh:${this.baseUrl}`, { mode: 'exclusive' }, operation);
+  }
+
+  private async refreshFromServer(sessionVersion: number): Promise<string | null> {
+    const refreshUrl = this.buildUrl('/auth/refresh');
+    try {
+      // Refresh rotates a credential. A gateway/network failure cannot prove
+      // that rotation did not commit, so never replay this POST automatically.
+      const res = await this.fetchWithTimeout(refreshUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        credentials: 'include', // Send HttpOnly refresh_token cookie
+        body: JSON.stringify({}),
+      });
+
+      // A late refresh must never resurrect logout or replace another login.
+      if (this.sessionVersion !== sessionVersion) return null;
+
+      if (res.ok) {
+        const data = await res.json();
+        if (this.sessionVersion !== sessionVersion) return null;
+        const newAccess = data?.accessToken || data?.data?.accessToken || data?.token;
+        if (typeof newAccess === 'string' && newAccess) {
+          this.token = newAccess;
+          this.broadcastAuthMessage({ type: 'token-refreshed', token: newAccess });
+          return newAccess;
+        }
+        throw new ApiError("Sessiya javobi serverdan tasdiqlanmadi. Qayta tizimga kiring.", 502, undefined, { code: 'INVALID_REFRESH_RESPONSE' });
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        // Token refresh rejected or expired: cleanly terminate session.
+        this.token = null;
+        this.refreshAllowed = false;
+        this.setRefreshToken(null);
+        for (const wake of this.tokenRefreshWaiters) wake();
+        this.broadcastAuthMessage({ type: 'session-expired' });
+        if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+          window.dispatchEvent(new CustomEvent('auth:session-expired'));
+        }
+        return null;
+      }
+
+      throw new ApiError("Sessiyani tekshirib bo'lmadi. Birozdan so'ng qayta tekshiring yoki tizimga qayta kiring.", res.status, undefined, { code: 'REFRESH_UNAVAILABLE' });
+    } catch (error) {
+      if (this.sessionVersion !== sessionVersion) return null;
+      if (error instanceof ApiError) throw error;
+      const timedOut = Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'AbortError');
+      throw new ApiError(
+        timedOut
+          ? "Sessiyani tekshirish vaqti tugadi. Qayta tekshiring yoki tizimga qayta kiring."
+          : "Sessiyani tekshirishda ulanish uzildi. Internetni tekshirib qayta urining.",
+        timedOut ? 504 : 0,
+        undefined,
+        { code: timedOut ? 'REFRESH_TIMEOUT' : 'REFRESH_NETWORK_ERROR' },
+      );
+    }
   }
 
   public getBaseUrl(): string {
