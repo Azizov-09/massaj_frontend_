@@ -285,12 +285,14 @@ export function PaymentsPage() {
               {success}
             </p>
           )}
-          <Button
-            type="submit"
-            disabled={busy || !api.workflow.familyTopUpEnabled}
-          >
-            {busy ? "Saqlanmoqda…" : "To‘lovni saqlash"}
-          </Button>
+          <div className="flex justify-center sm:justify-end">
+            <Button
+              type="submit"
+              disabled={busy || !api.workflow.familyTopUpEnabled}
+            >
+              {busy ? "Saqlanmoqda…" : "To‘lovni saqlash"}
+            </Button>
+          </div>
         </form>
       )}
       <h2 className="text-xl font-bold">To‘lovlar tarixi</h2>

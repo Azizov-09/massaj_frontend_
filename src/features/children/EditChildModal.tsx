@@ -148,9 +148,11 @@ function EditForm({
           {error}
         </p>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saqlanmoqda…" : "Saqlash"}
-      </Button>
+      <div className="flex justify-center sm:justify-end">
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saqlanmoqda…" : "Saqlash"}
+        </Button>
+      </div>
     </form>
   );
 }
