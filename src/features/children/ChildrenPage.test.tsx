@@ -26,6 +26,10 @@ it("opens services directly in the child card", () => {
   expect(
     screen.getByRole("button", { name: "Xizmat biriktirish" }),
   ).toBeInTheDocument();
+  const sections = screen.getByLabelText("Bola kartasi bo‘limlari");
+  expect(sections.children).toHaveLength(4);
+  expect(sections).toHaveClass("grid-cols-2", "2xl:grid-cols-4");
+  expect(sections.querySelectorAll("button.w-full")).toHaveLength(4);
 });
 it("filters children by their names", () => {
   render(

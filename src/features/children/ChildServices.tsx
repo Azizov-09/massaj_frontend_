@@ -114,11 +114,12 @@ export function ChildServices({
     }
   };
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="w-full min-w-0 space-y-4">
+      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <h3 className="text-lg font-bold">Xizmatlar va seanslar</h3>
         {canManage && (
           <Button
+            className="justify-self-center sm:justify-self-end"
             onClick={() => {
               setOpen(true);
               setServiceId("");
@@ -149,7 +150,7 @@ export function ChildServices({
         </div>
       )}
       {!loading && !loadError && rows.length === 0 && (
-        <p className="p-5 rounded-xl bg-warm-50 text-charcoal-600">
+        <p className="w-full rounded-xl bg-warm-50 p-5 text-charcoal-600">
           Hali xizmat biriktirilmagan.
           {canManage
             ? " Biriktirishda seanslar soni va kelish kunlarini belgilang."

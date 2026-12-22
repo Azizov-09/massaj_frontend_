@@ -707,7 +707,7 @@ export function ChildrenPage() {
             </div>
 
             <div
-              className="flex flex-wrap gap-2 border-b border-warm-200 pb-3"
+              className="grid grid-cols-2 gap-2 border-b border-warm-200 pb-3 2xl:grid-cols-4"
               aria-label="Bola kartasi bo‘limlari"
             >
               {[
@@ -719,7 +719,8 @@ export function ChildrenPage() {
                 <Button
                   key={id}
                   variant={section === id ? 'primary' : 'secondary'}
-                  size="sm"
+                  size="md"
+                  className="h-auto min-h-11 w-full whitespace-normal px-2 py-2 text-center leading-tight"
                   onClick={() => choose(child.id, id)}
                   aria-pressed={section === id}
                 >
