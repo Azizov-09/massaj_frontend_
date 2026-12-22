@@ -8,7 +8,7 @@ import { Input, Textarea } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/Button';
 import { generateStrongPassword, cn } from '@/utils';
 import { Eye, EyeOff, RefreshCw, KeyRound, ShieldCheck, AlertCircle } from 'lucide-react';
-import { getApiConflictField } from '@/services/api';
+import { formatApiErrorMessage, getApiConflictField } from '@/services/api';
 import { isValidUzbekPhone } from '@/utils/form-validation';
 
 const schema = z.object({
@@ -66,7 +66,7 @@ export function CreateParentForm({ onSuccess, onCancel }: Props) {
       }, data.password);
       onSuccess();
     } catch (err: any) {
-      const msg = err?.message || "Serverda xatolik yuz berdi";
+      const msg = formatApiErrorMessage(err) || "Serverda xatolik yuz berdi";
       setSubmitError(msg);
 
       const conflictField = getApiConflictField(err);

@@ -20,6 +20,7 @@ import {
   Star,
 } from "lucide-react";
 import { useStore, useAuth } from "@/store";
+import { formatApiErrorMessage } from "@/services/api";
 import { formatDate, cn } from "@/utils";
 import { differenceInYears, parseISO } from "date-fns";
 import {
@@ -301,7 +302,7 @@ export function AssessmentsPage({ childId }: { childId?: string } = {}) {
     } catch (err: any) {
       setIsShaking(true);
       setTimeout(() => setIsShaking(false), 600);
-      setSubmitError(err?.message || "Baholashni saqlashda xatolik yuz berdi.");
+      setSubmitError(formatApiErrorMessage(err) || "Baholashni saqlashda xatolik yuz berdi.");
     } finally {
       setIsSubmitting(false);
     }

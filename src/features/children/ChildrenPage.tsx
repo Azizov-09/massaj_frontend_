@@ -5,6 +5,7 @@ import {
   AlertCircle, Wallet, RefreshCw, Archive
 } from 'lucide-react';
 import { useStore } from '@/store';
+import { formatApiErrorMessage } from '@/services/api';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Card, Avatar, Badge, Select } from '@/components/ui/primitives';
@@ -861,7 +862,7 @@ export function ChildrenPage() {
                 await archive(archiving.id);
                 setArchiving(null);
               } catch (e) {
-                setError(e instanceof Error ? e.message : 'Arxivlanmadi');
+                setError(formatApiErrorMessage(e) || 'Arxivlanmadi');
               } finally {
                 setBusy(false);
               }

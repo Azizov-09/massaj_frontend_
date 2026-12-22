@@ -6,6 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { getCenterDateString } from "@/utils";
 import { isValidCalendarDate, isValidChildName } from "@/utils/form-validation";
 import type { Child } from "@/types";
+import { formatApiErrorMessage } from "@/services/api";
 export function EditChildModal({
   child,
   isOpen,
@@ -75,7 +76,7 @@ function EditForm({
           });
           onSuccess();
         } catch (e) {
-          setError(e instanceof Error ? e.message : "Saqlanmadi");
+          setError(formatApiErrorMessage(e) || "Saqlanmadi");
         } finally {
           setBusy(false);
         }

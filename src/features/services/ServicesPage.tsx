@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { formatCurrency } from "@/utils";
+import { formatApiErrorMessage } from "@/services/api";
 import type { Service } from "@/types";
 export function ServicesPage() {
   const services = useStore((s) => s.services);
@@ -85,9 +86,7 @@ export function ServicesPage() {
                         await restore(service.id);
                       else await archive(service.id);
                     } catch (e) {
-                      setError(
-                        e instanceof Error ? e.message : "Amal bajarilmadi",
-                      );
+                      setError(formatApiErrorMessage(e) || "Amal bajarilmadi");
                     } finally {
                       setBusy(false);
                     }
@@ -159,7 +158,7 @@ export function ServicesPage() {
               }
               setOpen(false);
             } catch (e) {
-              setError(e instanceof Error ? e.message : "Saqlanmadi");
+              setError(formatApiErrorMessage(e) || "Saqlanmadi");
             } finally {
               setBusy(false);
             }

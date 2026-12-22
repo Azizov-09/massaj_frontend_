@@ -39,30 +39,85 @@ export function formatApiErrorMessage(error: unknown): string {
   if (!error) return "Noma'lum xatolik yuz berdi.";
   if (error instanceof ApiError) {
     const friendlyCodeMessages: Record<string, string> = {
+      VALIDATION_ERROR: "Kiritilgan ma'lumotlar noto'g'ri. Maydonlarni tekshiring.",
+      INVALID_DATE: "Sana noto'g'ri yoki mavjud emas.",
+      INVALID_TIME: "Vaqt noto'g'ri formatda kiritilgan.",
+      INVALID_DATE_RANGE: "Boshlanish sanasi tugash sanasidan keyin bo'lishi mumkin emas.",
+      INVALID_TIMEZONE: "Vaqt mintaqasi sozlamasini tekshiring.",
+      INVALID_WORKING_DAYS: "Kamida bitta to'g'ri ish kuni tanlang.",
+      DUPLICATE_WORKING_DAYS: "Bir xil ish kunlari bir necha marta tanlangan.",
+      MAX_ASSIGNMENT_SESSIONS_EXCEEDED: "Seanslar soni ruxsat etilgan limitdan oshdi.",
+      IDEMPOTENCY_KEY_REQUIRED: "Amal identifikatori yetishmayapti. Sahifani yangilab qayta urinib ko'ring.",
+      IDEMPOTENCY_KEY_CONFLICT: "Bu operatsiya allaqachon boshqa ma'lumot bilan yuborilgan.",
+      IDEMPOTENCY_IN_PROGRESS: "Xuddi shu amal bajarilmoqda. Qayta bosishni kuting.",
       OWNER_SPECIALIST_LINK_REQUIRED:
         "Markaz egasi faol mutaxassis profiliga bog'lanmagan. Avval mutaxassis profilini bog'lang, so'ng xizmatni biriktiring.",
+      CHILD_NOT_FOUND: "Bola topilmadi. Ro'yxatni yangilang.",
+      CHILD_NOT_ACTIVE: "Bola faol holatda emas.",
+      PARENT_NOT_FOUND: "Ota-ona topilmadi. Ro'yxatni yangilang.",
+      SERVICE_NOT_FOUND: "Xizmat topilmadi. Ro'yxatni yangilang.",
+      SERVICE_NOT_ACTIVE: "Xizmat arxivlangan yoki faol emas.",
+      SPECIALIST_NOT_ACTIVE: "Mutaxassis profili faol emas.",
       BILLING_PARENT_MISSING:
         "Bu bola uchun to'lov hisob egasi topilmadi. Bola kartasida ota-onani tekshiring.",
       BILLING_PARENT_AMBIGUOUS:
         "Bu bola uchun bir nechta ota-ona hisob egasi aniqlangan. Markaz ma'muri bilan tekshiring.",
       BILLING_PARENT_INACTIVE:
         "Bolangizning ota-onasi hisobining holati faol emas. Avval ota-ona hisobini faollashtiring.",
+      ASSIGNMENT_NOT_FOUND: "Xizmat biriktirmasi topilmadi.",
       ASSIGNMENT_NOT_ACTIVE:
         "Xizmat biriktirmasi faol emas yoki seanslari tugagan.",
+      ASSIGNMENT_ARCHIVED: "Xizmat biriktirmasi arxivlangan.",
+      ASSIGNMENT_CHILD_MISMATCH: "Bu xizmat biriktirmasi tanlangan bolaga tegishli emas.",
       ASSIGNMENT_COMPLETED_EXCEEDED:
         "Biriktirilgan xizmatdagi barcha seanslar bajarilgan.",
       ASSIGNMENT_CAPACITY_EXCEEDED:
         "Biriktirilgan xizmat uchun seanslar limiti tugagan.",
+      ASSIGNMENT_REQUIRED: "Avval xizmatni bolaga biriktiring.",
+      APPOINTMENT_NOT_FOUND: "Qabul topilmadi.",
+      APPOINTMENT_CANCELLED: "Bu qabul bekor qilingan.",
+      SCHEDULE_CONFLICT: "Tanlangan vaqt band. Boshqa vaqtni tanlang.",
+      SPECIALIST_TIME_CONFLICT: "Mutaxassis bu vaqtga boshqa qabul olgan.",
+      CHILD_TIME_CONFLICT: "Bola bu vaqtga boshqa qabul band qilgan.",
+      RESCHEDULE_ALREADY_EXISTS: "Bu qabul uchun ko'chirish allaqachon yaratilgan.",
+      RESCHEDULE_MISMATCH: "Ko'chirish ma'lumotlari tanlangan qabulga mos emas.",
+      CANNOT_RESCHEDULE_COMPLETED: "Bajarilgan qabulni boshqa kunga ko'chirib bo'lmaydi.",
+      CANNOT_RESCHEDULE_CANCELLED: "Bekor qilingan qabulni ko'chirib bo'lmaydi.",
+      CANNOT_RESCHEDULE_IN_PROGRESS: "Davom etayotgan qabulni ko'chirib bo'lmaydi.",
+      LEGACY_APPOINTMENT_PATCH_RETIRED: "Eski qabul yangilash usuli endi qo'llab-quvvatlanmaydi.",
+      LEGACY_ATTENDANCE_RETIRED: "Eski davomat usuli endi qo'llab-quvvatlanmaydi.",
+      LEGACY_CHARGES_RETIRED: "Eski xizmat haqi usuli endi qo'llab-quvvatlanmaydi.",
+      LEGACY_CHARGE_EXISTS: "Bu qabul uchun eski to'lov yozuvi mavjud.",
+      PRICE_SNAPSHOT_MISSING: "Qabul narxi tasdiqlanmadi. Sahifani yangilang.",
+      VERSION_CONFLICT: "Ma'lumot boshqa foydalanuvchi tomonidan o'zgartirilgan. Sahifani yangilab qayta urinib ko'ring.",
       ATTENDANCE_ALREADY_COMMITTED:
         "Davomat allaqachon tasdiqlangan.",
       ABSENT_ALREADY_RESCHEDULED:
         "Bu qabul boshqa kunga ko'chirilgan.",
-      SPECIALIST_NOT_ACTIVE:
-        "Mutaxassis profili faol emas.",
-      SERVICE_NOT_ACTIVE:
-        "Xizmat arxivlangan yoki faol emas.",
-      CHILD_NOT_ACTIVE:
-        "Bola faol holatda emas.",
+      BILLING_STATE_MISSING: "Qabul hisob holati topilmadi.",
+      BILLING_STATE_INCONSISTENT: "Qabul hisob holatida nomuvofiqlik aniqlandi.",
+      SERIALIZATION_RETRY_EXHAUSTED: "Bir vaqtning o'zida juda ko'p amal bajarildi. Biroz kutib qayta urinib ko'ring.",
+      SERVICE_UNAVAILABLE: "Xizmat vaqtincha ishlamayapti.",
+      PAYMENT_NOT_FOUND: "To'lov topilmadi.",
+      INVALID_AMOUNT: "To'lov summasi noto'g'ri.",
+      REFUND_LIMIT_EXCEEDED: "Qaytarish summasi mumkin bo'lgan limitdan oshdi.",
+      UNAUTHORIZED: "Sessiya tugagan. Qayta tizimga kiring.",
+      FORBIDDEN: "Bu amalni bajarish uchun ruxsat yo'q.",
+      NOT_FOUND: "So'ralgan ma'lumot topilmadi.",
+      CONFLICT: "Ma'lumotlar o'rtasida ziddiyat aniqlandi.",
+      BAD_REQUEST: "Yuborilgan ma'lumotlarda xato bor.",
+      GONE: "Bu ma'lumot yoki amal endi mavjud emas.",
+      DATABASE_CONSTRAINT_CONFLICT: "Ma'lumot boshqa yozuv bilan ziddiyatda.",
+      INTERNAL_ERROR: "Serverda vaqtinchalik xatolik yuz berdi.",
+      REFRESH_UNAVAILABLE: "Sessiyani tekshirib bo'lmadi. Ulanishni tekshirib qayta urinib ko'ring.",
+      REFRESH_NETWORK_ERROR: "Sessiyani tekshirishda internet aloqasi uzildi.",
+      REFRESH_TIMEOUT: "Sessiyani tekshirish vaqti tugadi.",
+      INVALID_REFRESH_RESPONSE: "Server sessiya javobini tasdiqlay olmadi.",
+      INVALID_SERVICE_LIST: "Xizmatlar ro'yxati serverdan to'liq kelmadi.",
+      SESSION_CHANGED: "Sessiya o'zgardi. Sahifani yangilab qayta kiring.",
+      REQUEST_TIMEOUT: "Server javob bermadi. Qayta urinib ko'ring.",
+      REQUEST_ABORTED: "Amal bekor qilindi.",
+      LOGIN_IN_PROGRESS: "Tizimga kirish allaqachon davom etmoqda.",
     };
     return (error.code && friendlyCodeMessages[error.code]) || error.message;
   }

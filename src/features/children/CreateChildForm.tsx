@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/primitives";
 import { getCenterDateString } from "@/utils";
 import { isValidCalendarDate, isValidChildName } from "@/utils/form-validation";
 import type { Child } from "@/types";
+import { formatApiErrorMessage } from "@/services/api";
 export function CreateChildForm({
   onSuccess,
   onCancel,
@@ -57,7 +58,7 @@ export function CreateChildForm({
           } as Omit<Child, "id" | "createdAt">);
           onSuccess(child);
         } catch (e) {
-          setError(e instanceof Error ? e.message : "Bola saqlanmadi");
+          setError(formatApiErrorMessage(e) || "Bola saqlanmadi");
         } finally {
           setBusy(false);
         }

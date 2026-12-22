@@ -6,6 +6,7 @@ import {
   X, Baby, ArrowRight, AlertCircle, Wallet, Pencil, ShieldCheck, RefreshCw
 } from 'lucide-react';
 import { useStore } from '@/store';
+import { formatApiErrorMessage } from '@/services/api';
 import { calculateParentBalance } from '@/services/finance.service';
 import { formatCurrency, formatCurrencyCompact, formatDate, getEntityStatusColor, getEntityStatusLabel, cn, handlePhoneAction } from '@/utils';
 import { DataTable, Column, getAvatarGradient } from '@/components/tables/DataTable';
@@ -105,7 +106,7 @@ export function ParentsPage() {
     } catch (err: any) {
       setEditIsShaking(true);
       setTimeout(() => setEditIsShaking(false), 600);
-      setEditSubmitError(err?.message || 'Serverda xatolik yuz berdi');
+      setEditSubmitError(formatApiErrorMessage(err) || 'Serverda xatolik yuz berdi');
     } finally {
       setIsEditSubmitting(false);
     }

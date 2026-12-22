@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "@/services/api";
+import { api, formatApiErrorMessage } from "@/services/api";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { formatCurrency, formatDateTime } from "@/utils";
@@ -33,7 +33,7 @@ function ParentLedger() {
         if (alive) setRows(value);
       })
       .catch((e) => {
-        if (alive) setError(e.message || "Pul harakatlari yuklanmadi");
+        if (alive) setError(formatApiErrorMessage(e) || "Pul harakatlari yuklanmadi");
       })
       .finally(() => {
         if (alive) setLoading(false);

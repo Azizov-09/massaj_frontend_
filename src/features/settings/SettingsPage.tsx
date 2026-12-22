@@ -2,6 +2,7 @@
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/primitives";
+import { formatApiErrorMessage } from "@/services/api";
 export function SettingsPage() {
   const saved = useStore((s) => s.clinicSettings);
   const update = useStore((s) => s.updateClinicSettings);
@@ -38,7 +39,7 @@ export function SettingsPage() {
           try {
             await update({ ...data, clinicName: data.clinicName.trim(), phone: data.phone.trim(), address: data.address.trim() });
           } catch (e) {
-            setError(e instanceof Error ? e.message : "Saqlanmadi");
+            setError(formatApiErrorMessage(e) || "Saqlanmadi");
           } finally {
             setBusy(false);
           }

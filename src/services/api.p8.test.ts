@@ -341,6 +341,24 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
     expect(formatApiErrorMessage(caughtError)).not.toContain("req-owner-123");
   });
 
+  it.each([
+    ["VERSION_CONFLICT", "Ma'lumot boshqa foydalanuvchi tomonidan o'zgartirilgan"],
+    ["SCHEDULE_CONFLICT", "Tanlangan vaqt band"],
+    ["BILLING_PARENT_MISSING", "to'lov hisob egasi"],
+    ["ASSIGNMENT_NOT_ACTIVE", "Xizmat biriktirmasi faol emas"],
+    ["INVALID_AMOUNT", "To'lov summasi noto'g'ri"],
+    ["FORBIDDEN", "ruxsat yo'q"],
+  ])("translates domain code %s into actionable Uzbek copy", (code, fragment) => {
+    const error = new ApiError("Raw technical backend message", 409, undefined, {
+      code,
+      requestId: "req-technical-id",
+    });
+    const formatted = formatApiErrorMessage(error);
+    expect(formatted).toContain(fragment);
+    expect(formatted).not.toContain(code);
+    expect(formatted).not.toContain("req-technical-id");
+  });
+
   it("keeps accessToken in memory only, uses cookie-only refresh, and translates all 6 critical financial codes", async () => {
     window.localStorage.setItem("access_token", "legacy-leak");
     window.localStorage.setItem("refresh_token", "legacy-refresh-leak");

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "@/store";
-import { api } from "@/services/api";
+import { api, formatApiErrorMessage } from "@/services/api";
 import { formatCurrency } from "@/utils";
 import { Input } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
@@ -45,7 +45,7 @@ export function DebtorsPage() {
           key: requestKey,
           items: [],
           meta: null,
-          error: err instanceof Error ? err.message : "Qarzdorlar yuklanmadi. Qayta urinib ko‘ring.",
+          error: formatApiErrorMessage(err) || "Qarzdorlar yuklanmadi. Qayta urinib ko‘ring.",
         });
       });
     return () => {

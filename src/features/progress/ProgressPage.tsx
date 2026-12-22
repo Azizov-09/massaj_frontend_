@@ -20,6 +20,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useStore, useAuth } from "@/store";
+import { formatApiErrorMessage } from "@/services/api";
 import { formatDate, cn } from "@/utils";
 import { differenceInYears, parseISO } from "date-fns";
 import {
@@ -326,7 +327,7 @@ export function ProgressPage({ childId }: { childId?: string } = {}) {
     } catch (err: any) {
       setIsShaking(true);
       setTimeout(() => setIsShaking(false), 600);
-      setSubmitError(err?.message || "Qaydni saqlashda xatolik yuz berdi.");
+      setSubmitError(formatApiErrorMessage(err) || "Qaydni saqlashda xatolik yuz berdi.");
     } finally {
       setIsSubmitting(false);
     }

@@ -310,9 +310,8 @@ export const useStore = create<Store>()(
           }
 
           const friendlyMsg =
-            err?.message && err.message !== "fetch failed"
-              ? err.message
-              : "Telefon raqami yoki parol noto'g'ri";
+            formatApiErrorMessage(err) ||
+            "Telefon raqami yoki parol noto'g'ri";
           return { success: false, error: friendlyMsg };
         }
 
@@ -897,7 +896,7 @@ export const useStore = create<Store>()(
           console.warn("[Store] fetchInitialData error:", err);
           set({
             isLoadingData: false,
-            dataError: err?.message || "Ma’lumotlarni yuklashda xatolik",
+            dataError: formatApiErrorMessage(err) || "Ma’lumotlarni yuklashda xatolik",
           });
         }
       },
@@ -1049,7 +1048,7 @@ export const useStore = create<Store>()(
             type: "error",
             title: "Xatolik",
             description:
-              err?.message || "Bola ma'lumotlarini yangilab bo'lmadi",
+              formatApiErrorMessage(err) || "Bola ma'lumotlarini yangilab bo'lmadi",
           });
           throw err;
         }
@@ -1073,7 +1072,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Xatolik",
-            description: err?.message || "Arxivlab bo'lmadi",
+            description: formatApiErrorMessage(err) || "Arxivlab bo'lmadi",
           });
           throw err;
         }
@@ -1183,7 +1182,7 @@ export const useStore = create<Store>()(
             err?.message?.includes("property") ||
             err?.message?.includes("should not exist")
               ? "Ota-ona ma'lumotlarini yangilab bo'lmadi. Qayta urinib ko'ring."
-              : err?.message || "Yangilab bo'lmadi";
+              : formatApiErrorMessage(err) || "Yangilab bo'lmadi";
           get().addToast({
             type: "error",
             title: "Xatolik",
@@ -1215,7 +1214,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Xatolik",
-            description: err?.message || "Arxivlab bo'lmadi",
+            description: formatApiErrorMessage(err) || "Arxivlab bo'lmadi",
           });
           throw err;
         }
@@ -1268,7 +1267,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Xatolik",
-            description: err?.message || "Yangilab bo'lmadi",
+            description: formatApiErrorMessage(err) || "Yangilab bo'lmadi",
           });
           throw err;
         }
@@ -1288,7 +1287,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Xatolik",
-            description: err?.message || "Arxivlab bo'lmadi",
+            description: formatApiErrorMessage(err) || "Arxivlab bo'lmadi",
           });
           throw err;
         }
@@ -1308,7 +1307,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Xatolik",
-            description: err?.message || "Qayta tiklab bo'lmadi",
+            description: formatApiErrorMessage(err) || "Qayta tiklab bo'lmadi",
           });
           throw err;
         }
@@ -1488,7 +1487,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Baholash saqlanmadi",
-            description: err?.message,
+            description: formatApiErrorMessage(err),
           });
           throw err;
         }
@@ -1519,7 +1518,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Rivojlanish qaydi saqlanmadi",
-            description: err?.message,
+            description: formatApiErrorMessage(err),
           });
           throw err;
         }
@@ -1721,7 +1720,7 @@ export const useStore = create<Store>()(
           get().addToast({
             type: "error",
             title: "Sozlamalar saqlanmadi",
-            description: err?.message,
+            description: formatApiErrorMessage(err),
           });
           throw err;
         }
