@@ -322,8 +322,23 @@ describe("P8 Frontend Adapter Suite (B.11)", () => {
       requestId: "req-409-xyz",
       retryable: false,
     });
-    expect(formatApiErrorMessage(caughtError)).toContain("VERSION_CONFLICT");
-    expect(formatApiErrorMessage(caughtError)).toContain("req-409-xyz");
+    expect(formatApiErrorMessage(caughtError)).not.toContain("VERSION_CONFLICT");
+    expect(formatApiErrorMessage(caughtError)).not.toContain("req-409-xyz");
+  });
+
+  it("shows owner specialist setup guidance without technical codes or request IDs", () => {
+    const caughtError = new ApiError(
+      "Owner account is not linked to an active Specialist profile",
+      409,
+      undefined,
+      { code: "OWNER_SPECIALIST_LINK_REQUIRED", requestId: "req-owner-123" },
+    );
+
+    expect(formatApiErrorMessage(caughtError)).toBe(
+      "Markaz egasi faol mutaxassis profiliga bog'lanmagan. Avval mutaxassis profilini bog'lang, so'ng xizmatni biriktiring.",
+    );
+    expect(formatApiErrorMessage(caughtError)).not.toContain("OWNER_SPECIALIST_LINK_REQUIRED");
+    expect(formatApiErrorMessage(caughtError)).not.toContain("req-owner-123");
   });
 
   it("keeps accessToken in memory only, uses cookie-only refresh, and translates all 6 critical financial codes", async () => {

@@ -38,10 +38,33 @@ export class ApiError extends Error {
 export function formatApiErrorMessage(error: unknown): string {
   if (!error) return "Noma'lum xatolik yuz berdi.";
   if (error instanceof ApiError) {
-    const parts = [error.message];
-    if (error.code) parts.push(`Kod: ${error.code}`);
-    if (error.requestId) parts.push(`So'rov: ${error.requestId}`);
-    return parts.length > 1 ? `${parts[0]} (${parts.slice(1).join(' · ')})` : parts[0];
+    const friendlyCodeMessages: Record<string, string> = {
+      OWNER_SPECIALIST_LINK_REQUIRED:
+        "Markaz egasi faol mutaxassis profiliga bog'lanmagan. Avval mutaxassis profilini bog'lang, so'ng xizmatni biriktiring.",
+      BILLING_PARENT_MISSING:
+        "Bu bola uchun to'lov hisob egasi topilmadi. Bola kartasida ota-onani tekshiring.",
+      BILLING_PARENT_AMBIGUOUS:
+        "Bu bola uchun bir nechta ota-ona hisob egasi aniqlangan. Markaz ma'muri bilan tekshiring.",
+      BILLING_PARENT_INACTIVE:
+        "Bolangizning ota-onasi hisobining holati faol emas. Avval ota-ona hisobini faollashtiring.",
+      ASSIGNMENT_NOT_ACTIVE:
+        "Xizmat biriktirmasi faol emas yoki seanslari tugagan.",
+      ASSIGNMENT_COMPLETED_EXCEEDED:
+        "Biriktirilgan xizmatdagi barcha seanslar bajarilgan.",
+      ASSIGNMENT_CAPACITY_EXCEEDED:
+        "Biriktirilgan xizmat uchun seanslar limiti tugagan.",
+      ATTENDANCE_ALREADY_COMMITTED:
+        "Davomat allaqachon tasdiqlangan.",
+      ABSENT_ALREADY_RESCHEDULED:
+        "Bu qabul boshqa kunga ko'chirilgan.",
+      SPECIALIST_NOT_ACTIVE:
+        "Mutaxassis profili faol emas.",
+      SERVICE_NOT_ACTIVE:
+        "Xizmat arxivlangan yoki faol emas.",
+      CHILD_NOT_ACTIVE:
+        "Bola faol holatda emas.",
+    };
+    return (error.code && friendlyCodeMessages[error.code]) || error.message;
   }
   if (error instanceof Error) return error.message;
   return String(error);
